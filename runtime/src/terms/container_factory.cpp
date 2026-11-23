@@ -144,6 +144,11 @@ TermResult<Term> TermFactory::tuple_of_words(std::span<const Word> elements) {
     if (elements.size() > MAX_TUPLE_ARITY) {
         return std::unexpected(TermError::resource_limit);
     }
+    // Nothing can fail between taking the words and writing them, so no reservation is needed when they fit the
+    // heap block (bumped word builders).
+    if (const auto bumped = detail::TermAccess::bump_tuple(**owner, elements)) {
+        return detail::TermAccess::make(*bumped);
+    }
     return runtime::tuple(**owner, (*owner)->storage_, elements);
 }
 
@@ -154,6 +159,9 @@ TermResult<Term> TermFactory::list_of_words(std::span<const Word> elements, cons
     }
     if (elements.empty()) {
         return tail;
+    }
+    if (const auto bumped = detail::TermAccess::bump_list(**owner, elements, tail.word())) {
+        return detail::TermAccess::make(*bumped);
     }
     try {
         return runtime::list(**owner, (*owner)->storage_, elements, tail);

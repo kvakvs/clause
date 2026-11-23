@@ -51,7 +51,6 @@ void append_cluster(Text &codes, const Term &cluster) {
 
 // The normalized text as a list of code points or a UTF-8 binary.
 Term text_term(ProcessContext &context, const Text &codes, bool binary) {
-    TermFactory factory(context);
     if (binary) {
         std::string text;
         for (const auto code : codes) {
@@ -61,7 +60,7 @@ Term text_term(ProcessContext &context, const Text &codes, bool binary) {
             }
             encode(code, text);
         }
-        return need(factory.binary(std::as_bytes(std::span(text))));
+        return need(TermFactory(context).binary(std::as_bytes(std::span(text))));
     }
     // Code points are small integers: the list is built from their words (unicode word-level forms).
     boost::container::small_vector<Word, 32> items;
@@ -69,7 +68,7 @@ Term text_term(ProcessContext &context, const Text &codes, bool binary) {
     for (const auto code : codes) {
         items.push_back(*abi::v1::NativeIntegerEncoding::encode(static_cast<std::int64_t>(code)));
     }
-    return need(factory.list_of_words(items, need(factory.nil())));
+    return list_of(context, items);
 }
 
 // A code point read from a list cell, with its property bits (unicode word-level forms).

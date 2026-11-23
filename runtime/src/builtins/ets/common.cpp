@@ -3,6 +3,7 @@
 #include "../../terms/identities.hpp"
 #include "../../terms/term_layout.hpp"
 #include "../erlang/hashing.hpp"
+#include "../portions.hpp"
 #include "ets.hpp"
 #include <algorithm>
 #include <optional>
@@ -121,7 +122,7 @@ Term copy_out(ProcessContext &context, Word stored) {
     // Most objects are tuples of numbers and atoms: built from their words, without the graph copy's bookkeeping
     // (flat object copies).
     if (const auto elements = flat_tuple(stored)) {
-        return need(TermFactory(context).tuple_of_words(*elements));
+        return tuple_of(context, *elements);
     }
     return need(detail::TermAccess::make(stored).copy_to(context.heap()));
 }

@@ -1,10 +1,12 @@
 #pragma once
 #include "../memory/heap_object.hpp"
 #include "support.hpp"
+#include <clause/abi/equality.hpp>
 #include <clause/abi/v1.hpp>
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
+#include <terms.hpp>
 
 // Helpers of builtins that run in bounded portions (docs/builtins.md#portions): a portion does at most the process
 // stack's budget of work, then traps to a continuation frame with its state in registers and a TrapState, which
@@ -21,6 +23,24 @@ template <Word (*Body)(ProcessContext &, Arguments)> Word guarded(ProcessContext
 
 // A word of this process kept in a register or state between portions, as a term.
 inline Term term_of(ProcessContext &context, Word word) { return need(Term::from_word(word, context)); }
+
+// A tuple of words that are this process's terms: bumped into the heap block when it fits, with no factory, else
+// built by one (bumped word builders).
+inline Term tuple_of(ProcessContext &context, std::span<const Word> elements) {
+    if (const auto bumped = detail::TermAccess::bump_tuple(context.heap(), elements)) {
+        return detail::TermAccess::make(*bumped);
+    }
+    return need(TermFactory(context).tuple_of_words(elements));
+}
+
+// A proper list of such words, built the same way.
+inline Term list_of(ProcessContext &context, std::span<const Word> elements) {
+    if (const auto bumped = detail::TermAccess::bump_list(context.heap(), elements, abi::v1::empty_list)) {
+        return detail::TermAccess::make(*bumped);
+    }
+    TermFactory factory(context);
+    return need(factory.list_of_words(elements, need(factory.nil())));
+}
 
 // A count kept in a register between portions, and its value.
 Word count_word(ProcessContext &context, std::size_t count);

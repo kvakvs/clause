@@ -147,16 +147,34 @@ std::span<const Word> TermAccess::cons_cell(HeapStorage &storage, Word value) no
     return area.size() < 2 ? std::span<const Word>{} : area.first(2);
 }
 
-std::optional<Word> TermAccess::bump_list(ProcessHeap &heap, std::span<const Word> elements, Word tail) noexcept {
-    auto &storage = *heap.storage_;
+std::span<Word> TermAccess::bump(HeapStorage &storage, std::size_t words) noexcept {
     storage.absorb();
-    const auto words = 2 * elements.size();
     if (words == 0 || storage.pending_ || storage.options_.limit_bytes != UNLIMITED_HEAP_BYTES ||
         !storage.heap_.fits(words)) {
+        return {};
+    }
+    storage.used_words_ += words;
+    return storage.heap_.claim(words);
+}
+
+std::optional<Word> TermAccess::bump_tuple(ProcessHeap &heap, std::span<const Word> elements) noexcept {
+    auto &storage = *heap.storage_;
+    const auto cells = elements.empty() ? std::span<Word>{} : bump(storage, elements.size() + 1);
+    if (cells.empty()) {
         return std::nullopt;
     }
-    const auto cells = storage.heap_.claim(words);
-    storage.used_words_ += words;
+    cells[0] = BoxHeader::make(BoxedKind::tuple, elements.size());
+    std::ranges::copy(elements, cells.begin() + 1);
+    storage.expose();
+    return reinterpret_cast<Word>(cells.data()) | static_cast<Word>(TermKindPrimary::boxed);
+}
+
+std::optional<Word> TermAccess::bump_list(ProcessHeap &heap, std::span<const Word> elements, Word tail) noexcept {
+    auto &storage = *heap.storage_;
+    const auto cells = bump(storage, 2 * elements.size());
+    if (cells.empty()) {
+        return std::nullopt;
+    }
     auto next = tail;
     for (auto index = elements.size(); index-- > 0;) {
         cells[2 * index] = elements[index];

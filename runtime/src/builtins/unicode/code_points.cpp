@@ -1,6 +1,7 @@
 #include "code_points.hpp"
 #include "../../terms/bitstrings.hpp"
 #include "../lists/list_walk.hpp"
+#include "../portions.hpp"
 #include "../text.hpp"
 #include "tables.hpp"
 #include <algorithm>
@@ -670,7 +671,7 @@ Term category_term(ProcessContext &context, char32_t code) {
     // The tuple is built from the two atom words (unicode word-level forms).
     auto &atoms = context.atom_storage();
     const std::array parts{need(atoms.intern(*group)).word(), need(atoms.intern(*name)).word()};
-    return need(TermFactory(context).tuple_of_words(parts));
+    return tuple_of(context, parts);
 }
 
 Term mapped_first(ProcessContext &context, const Term &data, Case which) {

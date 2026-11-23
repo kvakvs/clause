@@ -431,11 +431,19 @@ behind OTP (the builtin call and the linear scan under the index threshold; not 
     encode it, where OTP raises badarg.
 - **Timed** (idle PC, median of 5): normal forms 60-64 to 28-34 ms (OTP 7.0-7.8, 3.8-4.3x),
   `category` 18.9 to 12.6 (OTP 3.4, 3.7x), properties 19.2 to 8.1 (OTP 4.7, 1.7x).
-- **Open:** profile after: the result's allocation through the generic reservation
-  (`ProcessHeap::reserve`, `HeapReservation`, `HeapStorage::mark`/`take`, `publish`: about 35% of
-  `category/1`, whose 30 tuples could be constants) and the call into a builtin through a fun
-  (`CLAUSE_apply_v1`, the typed adapter). A leaner allocation for word-level builders would serve
-  every builtin that returns a small term (OPT4.1's `copy_out` too).
+- **Third change** (bumped word builders, 2026-11-23): the profile after the second change had
+  the result's allocation through the generic reservation (`ProcessHeap::reserve`,
+  `HeapReservation`, `HeapStorage::mark`/`take`, `publish`) at about 35% of `category/1`.
+  `TermFactory::tuple_of_words` and `list_of_words` now bump their words off the heap block when
+  they fit (`TermAccess::bump_tuple`, `bump_list`, as generated code allocates; the reservation
+  stays the fallback), and `tuple_of`/`list_of` (`builtins/portions.hpp`) do it with no factory.
+  Every word-level builder gains (ETS `copy_out`, maps, merges).
+- **Timed** (idle PC, median of 5): normal forms 28-34 to 20-24 ms (OTP 7.1-7.9, 2.7-3.0x),
+  `category` 12.6 to 7.4 (OTP 3.4, 2.2x), properties 8.1 (1.7x); ETS `tab2list` 95.7 to 80.8.
+- **Open:** the profiles are flat now. What is left per call: the call into a builtin through a
+  fun (`CLAUSE_apply_v1`, frame entry, the typed adapter's `Term`s), the two atom lookups of a
+  category tuple (`AtomStorage::intern` checks the cached word against the atom table; the 30
+  tuples could be constants) and the decomposition itself.
 
 ### OPT4.7 Interpreted calls (`clause_interp`)
 
@@ -679,7 +687,7 @@ Then the steps with no 69A kernel:
 Tier OPT4 (timed on the idle PC 2026-11-23; OPT4.2 to OPT4.5 and OPT4.8 to OPT4.10 are done, see
 `20-finished.md`), by remaining ratio:
 
-- OPT4.6 (unicode normal forms 3.8-4.3x, category 3.7x, properties 1.7x)
+- OPT4.6 (unicode normal forms 2.7-3.0x, category 2.2x, properties 1.7x)
 - OPT4.7 (interpreted calls 7.7x of OTP's `erl_eval`)
 - OPT4.1 (ETS: `ordered_set` insert 3.3x, `tab2list` 3.4x, `interleaved()` 1.8x, `set` insert 1.6x)
 - the four-atom-key process dictionary (3.1x, the control of OPT4.5; no step yet)
