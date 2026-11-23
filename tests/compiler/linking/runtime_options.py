@@ -4,11 +4,13 @@ a runtime option stops the program, and --print-env reports the option. Runtime 
 option distribution, link the distribution modules (plan 30 step DIST4b1b); exclude_kernel_services and
 --exclude-kernel-service leave kernel services out of kernel_sup (DIST4b1e).
 
-Every build links a batch of its own (runtime_options and the kernel services are in the compile key), so the checks
-are split by cost (plan 11 step VAL10):
+The option words are in the startup object alone: a build that changes only them replays the compiled batch and
+builds that object again (plan 20 step OPT4.10). Options that name the node and the kernel services are in the
+compile key, so those builds link batches of their own and the checks are split by cost (plan 11 step VAL10):
 
   runtime_options.py CLAU WORK SUFFIX         linking_runtime_options (fast gate): one build with built-in defaults
-                                              and their overrides, and the refusals that need no build
+                                              and their overrides, its replay with other words, and the refusals that
+                                              need no build
   runtime_options.py CLAU WORK SUFFIX --full  linking_runtime_options_full (full gate): the refused built-in word,
                                               distribution and kernel services builds
 """
@@ -50,9 +52,10 @@ def write_manifest(options, extra=""):
 
 
 def build(options, extra=""):
-    """Write the manifest with these runtime_options (and extra option lines) and link its target."""
+    """Write the manifest with these runtime_options (and extra option lines) and link its target; returns clau's
+    output with the cache traces."""
     write_manifest(options, extra)
-    clau(["--project", str(manifest), *(["--build-dir", str(KEPT_CACHE)] if KEPT_CACHE else [])])
+    return clau(["--verbose", "--project", str(manifest), *(["--build-dir", str(KEPT_CACHE)] if KEPT_CACHE else [])])
 
 
 def run(arguments, flags=None, status=0):
@@ -92,6 +95,20 @@ def check_defaults():
     stdout, _ = run(["--setcookie", "from_line", "x"], "--setcookie from_flags")
     assert stdout == '["x"] {ok,[["from_line"]]} {ok,[[]]} {ok,25}\n', stdout
     print("runtime_options: built-in defaults, overridden by CLAUSE_FLAGS and the command line")
+
+
+def check_replay():
+    """Other option words replay the batch check_defaults compiled: only the startup object is built again, and the
+    program has the new defaults."""
+    output = build(["--setcookie", "replayed", "--env", "kernel", "net_ticktime", "31"])
+    assert "[cache] hit compile" in output, output
+    stdout, _ = run(["plain"])
+    assert stdout == '["plain"] {ok,[["replayed"]]} error {ok,31}\n', stdout
+    output = build([])
+    assert "[cache] hit compile" in output, output
+    stdout, _ = run(["plain"])
+    assert stdout == '["plain"] error error {ok,60}\n', stdout
+    print("runtime_options: other words replay the batch with a new startup object")
 
 
 def check_refused_word():
@@ -142,4 +159,5 @@ if full:
 else:
     check_refusals()
     check_defaults()
+    check_replay()
     print("linking_runtime_options: ok")

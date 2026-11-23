@@ -363,6 +363,17 @@ reads nor writes.
   `--emit`, `--no-type-specialization`, `-g`, `--lto`, `--keep-exports`, whether
   an executable is linked, the entry selection and the project target. Entries
   of one target with other options are kept side by side.
+- **Runtime options.** The manifest's `runtime_options` words are embedded in
+  the startup module alone, so they are not in the key. The key holds only what
+  they change in the batch: whether they name the node (`--sname`, `--name`: a
+  node keeps every export) and the carriers of `--proto-dist` (their modules
+  join the batch). The outcome keeps the startup module's recipe (the module
+  names, the entry, the linked extensions and the option words); a replay whose
+  option words differ builds the startup module again from the recipe, in the
+  batch's output kind, and takes every other output as kept. Two builds that
+  differ only in such words therefore compile once
+  (`[cache] hit compile` under `--verbose`); a recipe that cannot be built again
+  makes the replay a miss.
 - **Storage.** Each output is a part of its own, so an object larger than the
   store's inline limit becomes a content-addressed blob file, shared when two
   option sets produce identical objects.

@@ -9,8 +9,9 @@
 namespace clause::cli {
 namespace {
 // The stored value's format: parts "failed", "diagnostic" (in order) and, when outputs are kept, "triple",
-// "extension" and one part per output named by output_name.
-constexpr std::uint32_t OUTCOME_FORMAT = 2;
+// "extension", "startup" (the startup object's recipe, when there is one) and one part per output named by
+// output_name.
+constexpr std::uint32_t OUTCOME_FORMAT = 3;
 // Output kinds as part names spell them, in OutputKind order.
 constexpr std::array<std::string_view, 3> OUTPUT_KINDS{"object", "llvm_ir", "llvm_bitcode"};
 constexpr std::string_view STARTUP = "+startup";
@@ -41,8 +42,12 @@ std::string options_text(const FrontendRequest &frontend, const bool outputs) {
     for (const auto &id : backend.excluded_kernel_services) {
         text += "\nexclude-kernel-service " + id; // Added for opting out of kernel services.
     }
-    for (const auto &word : backend.runtime_options) {
-        text += "\nruntime-option " + word; // Added for manifest runtime options.
+    // Of the runtime options, the batch depends on whether they make the program a node (liveness keeps every
+    // export then) and on the carriers they name (their modules join the batch); the words themselves are in the
+    // startup object alone, which a replay builds again (startup recipes).
+    flag(text, backend.links_distribution(), "node");
+    for (const auto &carrier : backend.carrier_modules()) {
+        text += "\ncarrier " + carrier;
     }
     flag(text, frontend.executable_output.has_value(), "executable");
     flag(text, outputs, "outputs");
@@ -82,13 +87,110 @@ std::optional<codegen::OutputBuffer> read_output(const cache::Part &part) {
     return output;
 }
 
+// A startup recipe as a part's bytes: each field as "<size>:<bytes>", so words may hold any byte (startup recipes).
+void put_field(std::string &text, const std::string_view field) {
+    text += std::to_string(field.size());
+    text += ':';
+    text += field;
+}
+
+// The next field of a recipe's bytes, advancing past it; none when the bytes are damaged.
+std::optional<std::string> take_field(std::string_view &text) {
+    const auto colon = text.find(':');
+    if (colon == std::string_view::npos || colon == 0 || colon > 12 ||
+        !std::ranges::all_of(text.substr(0, colon), [](const char c) { return c >= '0' && c <= '9'; })) {
+        return std::nullopt;
+    }
+    const auto size = static_cast<std::size_t>(std::stoull(std::string(text.substr(0, colon))));
+    if (size > text.size() - colon - 1) {
+        return std::nullopt;
+    }
+    std::string field(text.substr(colon + 1, size));
+    text.remove_prefix(colon + 1 + size);
+    return field;
+}
+
+// A recipe's flags in a fixed order, one character each.
+std::string recipe_flags(const codegen::StartupRequest &recipe) {
+    std::string flags;
+    for (const bool set : {recipe.escript, recipe.crypto, recipe.crypto_fips, recipe.ssl, recipe.bundled_epmd}) {
+        flags += set ? '1' : '0';
+    }
+    return flags;
+}
+
+// The bytes of a startup recipe: entry module index, function, arity, flags, the module count, the module names and
+// then the runtime option words.
+std::string encode_recipe(const codegen::StartupRequest &recipe) {
+    std::string text;
+    put_field(text, std::to_string(recipe.module));
+    put_field(text, recipe.function);
+    put_field(text, std::to_string(recipe.arity));
+    put_field(text, recipe_flags(recipe));
+    put_field(text, std::to_string(recipe.modules.size()));
+    for (const auto &name : recipe.modules) {
+        put_field(text, name);
+    }
+    for (const auto &word : recipe.runtime_options) {
+        put_field(text, word);
+    }
+    return text;
+}
+
+// A decimal field's value; none unless it is all digits.
+std::optional<std::size_t> number_of(const std::string &field) {
+    if (field.empty() || field.size() > 12 ||
+        !std::ranges::all_of(field, [](const char c) { return c >= '0' && c <= '9'; })) {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(std::stoull(field));
+}
+
+// The fields of a recipe's bytes; none when they are damaged.
+std::optional<std::vector<std::string>> recipe_fields(std::string_view text) {
+    std::vector<std::string> fields;
+    while (!text.empty()) {
+        auto field = take_field(text);
+        if (!field) {
+            return std::nullopt;
+        }
+        fields.push_back(std::move(*field));
+    }
+    return fields;
+}
+
+// The recipe a part holds; none when it is damaged.
+std::optional<codegen::StartupRequest> decode_recipe(const std::string_view text) {
+    constexpr std::size_t HEAD = 5;
+    const auto fields = recipe_fields(text);
+    if (!fields || fields->size() < HEAD || (*fields)[3].size() != HEAD) {
+        return std::nullopt;
+    }
+    const auto module = number_of((*fields)[0]);
+    const auto arity = number_of((*fields)[2]);
+    const auto names = number_of((*fields)[4]);
+    if (!module || !arity || !names || *names > fields->size() - HEAD || *module >= *names) {
+        return std::nullopt;
+    }
+    const auto &flags = (*fields)[3];
+    const auto first = fields->begin() + HEAD;
+    const auto options = first + static_cast<std::ptrdiff_t>(*names);
+    codegen::StartupRequest recipe{*module,         (*fields)[1],    *arity,          flags[0] == '1',
+                                   flags[1] == '1', flags[2] == '1', flags[3] == '1', flags[4] == '1'};
+    recipe.modules.assign(first, options);
+    recipe.runtime_options.assign(options, fields->end());
+    return recipe;
+}
+
 // A stored outcome while its parts are read back.
 struct Reading {
     CompileOutcome outcome;
     std::optional<std::string> triple;
     std::optional<std::string> extension;
     bool ssl = false;
-    codegen::CompilationResult result;
+    // The outputs in their stored order, and the startup object's recipe when the batch has one (startup recipes).
+    std::vector<codegen::OutputBuffer> outputs;
+    std::optional<codegen::StartupRequest> startup;
 };
 
 // Apply one part to the outcome being read; false when the part is damaged.
@@ -103,27 +205,71 @@ bool read_part(const cache::Part &part, Reading &reading) {
         reading.extension = part.bytes_;
     } else if (part.name_ == "ssl") {
         reading.ssl = part.bytes_ == "1";
+    } else if (part.name_ == "startup") {
+        reading.startup = decode_recipe(part.bytes_);
+        return reading.startup.has_value();
     } else {
         auto output = read_output(part);
-        return output && reading.result.add_output(std::move(*output));
+        if (!output) {
+            return false;
+        }
+        reading.outputs.push_back(std::move(*output));
     }
     return true;
 }
 
-// A stored outcome; none when damaged. Outputs are kept when the outcome names its triple and extension.
-std::optional<CompileOutcome> decode(const cache::Value &value, std::span<const std::filesystem::path> inputs) {
+// Give a replayed batch the startup object of this build's runtime options: the stored one when it was made for the
+// same words, else one built from the stored recipe; false when that fails (startup recipes).
+bool refresh_startup(Reading &reading, const StartupRefresh &refresh) {
+    if (!reading.startup || reading.startup->runtime_options == refresh.options_) {
+        return true;
+    }
+    const auto stored = std::ranges::find(reading.outputs, true, &codegen::OutputBuffer::startup);
+    reading.startup->runtime_options = refresh.options_;
+    auto rebuilt =
+        stored == reading.outputs.end() ? std::optional<codegen::OutputBuffer>{} : refresh.rebuild_(*reading.startup);
+    if (!rebuilt) {
+        return false;
+    }
+    *stored = std::move(*rebuilt);
+    return true;
+}
+
+// The outputs of a stored outcome as a complete result; none when one is refused.
+std::optional<codegen::CompilationResult> result_of(std::vector<codegen::OutputBuffer> outputs) {
+    codegen::CompilationResult result;
+    for (auto &output : outputs) {
+        if (!result.add_output(std::move(output))) {
+            return std::nullopt;
+        }
+    }
+    result.complete();
+    return result;
+}
+
+// A stored outcome; none when damaged or when its startup object cannot be built for this build's runtime options.
+// Outputs are kept when the outcome names its triple and extension.
+std::optional<CompileOutcome> decode(const cache::Value &value, std::span<const std::filesystem::path> inputs,
+                                     const StartupRefresh &refresh) {
     Reading reading;
     for (const auto &part : value.parts_) {
         if (!read_part(part, reading)) {
             return std::nullopt;
         }
     }
-    if (reading.triple && reading.extension) {
-        reading.result.complete();
-        reading.outcome.compiled =
-            Compiled{std::move(reading.result), std::move(*reading.triple), std::move(*reading.extension),
-                     std::vector<std::filesystem::path>(inputs.begin(), inputs.end()), reading.ssl};
+    if (!reading.triple || !reading.extension) {
+        return std::move(reading.outcome);
     }
+    auto result = refresh_startup(reading, refresh) ? result_of(std::move(reading.outputs)) : std::nullopt;
+    if (!result) {
+        return std::nullopt;
+    }
+    reading.outcome.compiled = Compiled{std::move(*result),
+                                        std::move(*reading.triple),
+                                        std::move(*reading.extension),
+                                        std::vector<std::filesystem::path>(inputs.begin(), inputs.end()),
+                                        reading.ssl,
+                                        std::move(reading.startup)};
     return std::move(reading.outcome);
 }
 } // namespace
@@ -149,9 +295,10 @@ std::optional<CompileCache> compile_cache(std::span<const codegen::CompilationIn
                         key.finish(), outputs, frontend.verbose};
 }
 
-std::optional<CompileOutcome> load_outcome(const CompileCache &cache, std::span<const std::filesystem::path> inputs) {
+std::optional<CompileOutcome> load_outcome(const CompileCache &cache, std::span<const std::filesystem::path> inputs,
+                                           const StartupRefresh &refresh) {
     const auto found = cache.store_->get(cache.address_, cache.key_, OUTCOME_FORMAT);
-    auto outcome = found.value_ ? decode(*found.value_, inputs) : std::nullopt;
+    auto outcome = found.value_ ? decode(*found.value_, inputs, refresh) : std::nullopt;
     if (cache.verbose_) {
         const auto miss = found.value_ ? cache::Miss::corrupt : found.miss_;
         std::cerr << "[cache] " << (outcome ? "hit" : "miss") << " compile " << cache.address_.file_
@@ -169,6 +316,9 @@ void save_outcome(const CompileCache &cache, const CompileOutcome &outcome) {
         value.parts_.push_back({"triple", outcome.compiled->triple});
         value.parts_.push_back({"extension", outcome.compiled->object_extension});
         value.parts_.push_back({"ssl", outcome.compiled->ssl ? "1" : "0"});
+        if (outcome.compiled->startup) {
+            value.parts_.push_back({"startup", encode_recipe(*outcome.compiled->startup)});
+        }
         for (const auto &output : outcome.compiled->result.outputs()) {
             const auto *data = reinterpret_cast<const char *>(output.bytes.data());
             value.parts_.push_back({output_name(output), std::string(data, output.bytes.size())});

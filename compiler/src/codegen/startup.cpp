@@ -1,7 +1,10 @@
 #include "startup.hpp"
 #include "../semantic/symbols.hpp"
+#include "emission.hpp"
 #include "llvm_state.hpp"
 #include "runtime_symbols.hpp"
+#include "serialization.hpp"
+#include "target.hpp"
 #include <clause/abi/startup.hpp>
 #include <clause/compiler/source.hpp>
 #include <llvm/IR/IRBuilder.h>
@@ -18,12 +21,12 @@ llvm::Constant *spelling(llvm::Module &output, const std::string_view text, cons
 }
 
 // Array of the batch's external module descriptors, in source (registration) order.
-llvm::Constant *descriptors(llvm::Module &output, const std::span<const std::unique_ptr<semantic::Module>> modules) {
+llvm::Constant *descriptors(llvm::Module &output, const std::span<const std::string> modules) {
     auto &context = output.getContext();
     std::vector<llvm::Constant *> entries;
     entries.reserve(modules.size());
     for (const auto &module : modules) {
-        const auto symbol = semantic::encode_symbol({utf8(module->name), "", 0}) + ".descriptor";
+        const auto symbol = semantic::encode_symbol({module, "", 0}) + ".descriptor";
         entries.push_back(output.getOrInsertGlobal(symbol, llvm::Type::getInt8Ty(context)));
     }
     auto *array =
@@ -85,13 +88,13 @@ llvm::Constant *runtime_options(llvm::Module &output, const std::span<const std:
 
 // Constant abi::v1::StartupDescriptor naming the modules, the entry (arity 1, or 0 without the arguments), the
 // linked runtime extensions and the built-in runtime options.
-llvm::GlobalVariable *descriptor(llvm::Module &output, const std::span<const std::unique_ptr<semantic::Module>> modules,
-                                 const StartupRequest &request, llvm::IntegerType *word) {
+llvm::GlobalVariable *descriptor(llvm::Module &output, const StartupRequest &request, llvm::IntegerType *word) {
+    const std::span<const std::string> modules(request.modules);
     llvm::IRBuilder<> builder(output.getContext());
     auto *ptr = builder.getPtrTy();
     auto *i32 = builder.getInt32Ty();
     auto *type = llvm::StructType::get(i32, i32, ptr, word, ptr, word, ptr, word, i32, ptr, word, ptr, word);
-    const auto module = utf8(modules[request.module]->name);
+    const auto &module = modules[request.module];
     const auto symbols = extension_symbols(output.getTargetTriple(), request);
     const auto size = [word](const std::size_t value) { return llvm::ConstantInt::get(word, value); };
     auto *data = llvm::ConstantStruct::get(
@@ -125,11 +128,42 @@ void emit_startup(Compilation &compilation, const std::span<const std::unique_pt
     if (!state.request.startup || state.request.startup->module >= modules.size() || state.modules.empty()) {
         throw std::invalid_argument("startup: entry module outside the batch");
     }
-    const auto &request = *state.request.startup;
+    // The module names complete the request into the startup object's recipe (startup recipes).
+    auto &request = *state.request.startup;
+    request.modules.clear();
+    for (const auto &module : modules) {
+        request.modules.push_back(utf8(module->name));
+    }
     auto output = std::make_unique<llvm::Module>("startup", *state.context);
     output->setTargetTriple(state.modules.front()->getTargetTriple());
     output->setDataLayout(state.modules.front()->getDataLayout());
-    define_main(*output, descriptor(*output, modules, request, word));
+    define_main(*output, descriptor(*output, request, word));
     state.modules.push_back(std::move(output));
+}
+
+std::optional<OutputBuffer> startup_output(CompilationRequest request) {
+    if (!request.inputs.empty() || !request.startup || request.startup->module >= request.startup->modules.size()) {
+        return std::nullopt;
+    }
+    const auto kind = request.output_kind;
+    Compilation compilation(std::move(request));
+    if (!configure_target(compilation)) {
+        return std::nullopt;
+    }
+    auto &state = detail::state(compilation);
+    const auto layout = state.target_machine->createDataLayout();
+    auto output = std::make_unique<llvm::Module>("startup", *state.context);
+    output->setTargetTriple(state.target_machine->getTargetTriple());
+    output->setDataLayout(layout);
+    auto *word = llvm::Type::getIntNTy(*state.context, layout.getPointerSizeInBits());
+    define_main(*output, descriptor(*output, *state.request.startup, word));
+    state.modules.push_back(std::move(output));
+    // A batch without inputs: its one module is emitted as the startup object.
+    const bool emitted = kind == OutputKind::object ? emit_objects(compilation) : emit_ir(compilation, kind);
+    const auto result = std::move(compilation).take_result();
+    if (!emitted || result.outputs().size() != 1) {
+        return std::nullopt;
+    }
+    return result.outputs().front();
 }
 } // namespace clause::codegen

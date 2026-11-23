@@ -494,17 +494,6 @@ most gaps:
   `length/1` 18%, collection; no `Term` API. Gates green. **Open:** time `paths.list_merge` on an
   idle PC and close the step with the number.
 
-### OPT4.10 Compile time: runtime options out of the whole-batch compile key
-
-- **Found:** `compiler/src/driver/compile_cache.cpp` adds every `runtime_options` word to the key
-  of the whole batch, so two builds differing only in a manifest runtime option recompile all 83
-  library modules (23 s at `-O0`, 60 s at `-O2` with `--jobs 2`).
-- **Open:** which outputs read the options. If only the startup object does
-  (`compiler/src/codegen/startup.cpp`), key that object alone by them.
-- **Keep:** a changed option must still rebuild whatever embeds it; prove it with a build-dir replay
-  test that changes one option and checks the program's behavior.
-- **Gate:** the compile cache tests and the wall time of the second build instead of 69A.
-
 ## Invariants of finished tier OPT0 steps
 
 - **OPT0.2:** a split fast/slow lowering (`length/1`, bignum comparison) is atomic; no pass may
@@ -723,7 +712,6 @@ Tier OPT4 (measured on the Debug runtime only; each step starts with a Release m
 - OPT4.1 (ETS portions, 190x or more), OPT4.2 (map updates, 120-290x), OPT4.3 remainder
 - OPT4.4 (raise and catch, 85x or more)
 - OPT4.6 (unicode, 25x or more), OPT4.7 (interpreted calls), OPT4.8 (list probe, not isolated)
-- OPT4.10 (compile time), independent of the rest
 
 **Gate for every item:**
 

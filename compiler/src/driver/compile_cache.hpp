@@ -4,6 +4,7 @@
 #include "../codegen/request.hpp"
 #include "../codegen/result.hpp"
 #include "frontend.hpp"
+#include <functional>
 
 namespace clause::cli {
 // A compiled batch, fresh or reused: its outputs and what linking and publication need besides them.
@@ -17,6 +18,18 @@ struct Compiled {
     // The program calls the ssl engine, so it links the ssl runtime archive. Added for the ssl runtime archive (plan
     // 21 step LIB81B).
     bool ssl = false;
+    // The recipe of the batch's startup object, when it has one: kept with a cached outcome, so that a replay for
+    // other runtime options builds that object alone (startup recipes).
+    std::optional<codegen::StartupRequest> startup = {};
+};
+
+// How a replayed batch gets the startup object of this build's runtime options (startup recipes).
+struct StartupRefresh {
+    // The runtime option words of this build, which the startup object embeds.
+    std::vector<std::string> options_;
+    // Builds the startup object of a stored recipe with those words; none when it cannot, which makes the replay a
+    // miss.
+    std::function<std::optional<codegen::OutputBuffer>(codegen::StartupRequest)> rebuild_;
 };
 
 // A batch outcome as the cache keeps it: failure, the diagnostics in order, and the outputs when kept.
@@ -27,8 +40,10 @@ struct CompileOutcome {
 };
 
 // Where a batch's outcome is kept and under which key. The key hashes every input's fingerprint and path with
-// clau's identity and every option compilation depends on; the unit is the whole batch, because analysis, type
-// inference, specialization budgets and export liveness span every module (docs/compile.md#compile-cache).
+// clau's identity and every option compilation depends on (of the runtime options only what they change in the
+// batch: whether the program is a node, and its carriers; their words are in the startup object alone); the unit is the
+// whole batch, because analysis, type inference, specialization budgets and export liveness span every module
+// (docs/compile.md#compile-cache).
 struct CompileCache {
     cache::Store *store_;
     cache::Address address_;
@@ -42,8 +57,10 @@ struct CompileCache {
 // fingerprints.
 std::optional<CompileCache> compile_cache(std::span<const codegen::CompilationInput> inputs,
                                           const FrontendRequest &frontend);
-// The outcome kept for the batch; none on a miss (traced under --verbose).
-std::optional<CompileOutcome> load_outcome(const CompileCache &cache, std::span<const std::filesystem::path> inputs);
+// The outcome kept for the batch, its startup object built again when it was made for other runtime options; none
+// on a miss (traced under --verbose).
+std::optional<CompileOutcome> load_outcome(const CompileCache &cache, std::span<const std::filesystem::path> inputs,
+                                           const StartupRefresh &refresh);
 // Keep a fresh outcome.
 void save_outcome(const CompileCache &cache, const CompileOutcome &outcome);
 } // namespace clause::cli

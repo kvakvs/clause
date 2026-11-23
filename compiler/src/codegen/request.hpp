@@ -63,6 +63,10 @@ struct StartupRequest {
     // Runtime option words built in as the program's defaults (the manifest's runtime_options). Added for manifest
     // runtime options (plan 30 step DIST4a3b).
     std::vector<std::string> runtime_options = {};
+    // The batch's module names in registration order, whose descriptors the startup object lists; lowering fills
+    // them in. With them the request is the whole recipe of the startup object, which the compile cache keeps to
+    // build it again for other runtime options (startup recipes).
+    std::vector<std::string> modules = {};
 };
 
 struct CompilationProgress {

@@ -86,6 +86,8 @@ Compiled compiled_of(codegen::Compilation compilation) {
     }
     // Added for the ssl runtime archive (plan 21 step LIB81B).
     result.ssl = compilation.request().startup && compilation.request().startup->ssl;
+    // The startup object's recipe, which lowering completed (startup recipes).
+    result.startup = compilation.request().startup;
     result.result = std::move(compilation).take_result();
     return result;
 }
@@ -314,7 +316,14 @@ bool compile_or_reuse(std::vector<codegen::CompilationInput> inputs, const Front
     for (const auto &input : inputs) {
         paths.push_back(input.source_path);
     }
-    if (auto stored = load_outcome(*cache, paths)) {
+    // A batch kept for other runtime options is replayed with a startup object built for this build's (startup
+    // recipes): the options' words are in that object alone.
+    const StartupRefresh refresh{frontend.backend.runtime_options, [&frontend](codegen::StartupRequest recipe) {
+                                     auto request = backend_request({}, frontend);
+                                     request.startup = std::move(recipe);
+                                     return codegen::startup_output(std::move(request));
+                                 }};
+    if (auto stored = load_outcome(*cache, paths, refresh)) {
         for (const auto &text : stored->diagnostics) {
             sink(text);
         }

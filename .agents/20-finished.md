@@ -259,4 +259,8 @@ the previous step unless noted; the luerl euler run went from 21 s (O2, before p
 - **OPT4.3** `mnesia:add_table_copy` with active checkpoints 7787 to 12 ms (Release, two Clause nodes): the
   receiving node's `tm_prepare` waited its whole poll budget (500 polls of 10 ms, 15.6 ms each on Windows) for the
   commit of the very transaction making the copy; that transaction is now left out
-  (`clause_mnesia_loader:copying/0`)
+  (`clause_mnesia_loader:copying/0`) — `72246dd6`
+- **OPT4.10** runtime option words out of the whole-batch compile key: the key keeps the node rule and the
+  carriers, the outcome keeps the startup object's recipe (`StartupRequest` with the module names) and a replay
+  with other words builds that object alone (`codegen::startup_output`); a second build differing in an option
+  word 11.8 to 1.8 s (one module over the kernel, `-O0`)
