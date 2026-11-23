@@ -25,7 +25,14 @@ Next split(const Term &result);
 // The property bits of unicode_util.erl for a code point (0 outside the tables).
 std::uint32_t flags_of(char32_t code);
 
-// The general category of a code point as OTP's {Group, Name} names, and as that tuple.
+// Whether a code point with property bits `bits` is a grapheme cluster of its own before a code point with
+// `next_bits` (0 at the end of the text), by gc/1's rules; false leaves the decision to gc_term (unicode word-level
+// forms).
+bool lone_cluster(char32_t code, std::uint32_t bits, std::uint32_t next_bits);
+
+// The general category of a code point as its index in the tables' CATEGORIES, as OTP's {Group, Name} names, and
+// as that tuple.
+std::uint32_t category_index(char32_t code);
 std::pair<std::string_view, std::string_view> category_names(char32_t code);
 Term category_term(ProcessContext &context, char32_t code);
 

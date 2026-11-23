@@ -418,9 +418,24 @@ behind OTP (the builtin call and the linear scan under the index threshold; not 
   reservations).
 - **Timed** (idle PC, 78000 calls): normal forms 109-116 to 60-64 ms (OTP 7.1-7.8, 8.2-8.6x),
   `category` 47.4 to 18.9 (OTP 3.4, 5.6x), properties 20.0 to 19.2 (OTP 4.7, 4.1x, not touched).
-- **Open:** still far behind. Next: the per-call `Term` walk (`gc_term` builds a cons per
-  cluster), a fast path for input that is already normalized (ASCII and quick-check `yes` code
-  points need no decomposition), and `is_whitespace`/`is_id_start` (not profiled yet).
+- **Second change** (word-level forms, 2026-11-23):
+  - `category/1`, `is_whitespace/1`, `is_id_start/1` and `is_id_continue/1` are raw bodies (the
+    code point from its word, a fixed atom word back; categories tested as bits, not names);
+  - the tables are searched through a block index (`table_index.cpp`: the entries of each 256 code
+    points), not by a binary search of the whole table;
+  - `characters_to_nf*`: a list of code points each a cluster of its own (`lone_cluster`, gc/1's
+    plain case) is normalized from its cell words into the text with no term per cluster, the
+    cluster walk takes over at the first other cell; an ASCII list (Latin-1 for nfc) is returned
+    as it is; the result list is built from words.
+  - Found by the new fixture texts and fixed: a surrogate code point made the `_binary` forms
+    encode it, where OTP raises badarg.
+- **Timed** (idle PC, median of 5): normal forms 60-64 to 28-34 ms (OTP 7.0-7.8, 3.8-4.3x),
+  `category` 18.9 to 12.6 (OTP 3.4, 3.7x), properties 19.2 to 8.1 (OTP 4.7, 1.7x).
+- **Open:** profile after: the result's allocation through the generic reservation
+  (`ProcessHeap::reserve`, `HeapReservation`, `HeapStorage::mark`/`take`, `publish`: about 35% of
+  `category/1`, whose 30 tuples could be constants) and the call into a builtin through a fun
+  (`CLAUSE_apply_v1`, the typed adapter). A leaner allocation for word-level builders would serve
+  every builtin that returns a small term (OPT4.1's `copy_out` too).
 
 ### OPT4.7 Interpreted calls (`clause_interp`)
 
@@ -664,7 +679,7 @@ Then the steps with no 69A kernel:
 Tier OPT4 (timed on the idle PC 2026-11-23; OPT4.2 to OPT4.5 and OPT4.8 to OPT4.10 are done, see
 `20-finished.md`), by remaining ratio:
 
-- OPT4.6 (unicode normal forms 8.2-8.6x, category 5.6x, properties 4.1x)
+- OPT4.6 (unicode normal forms 3.8-4.3x, category 3.7x, properties 1.7x)
 - OPT4.7 (interpreted calls 7.7x of OTP's `erl_eval`)
 - OPT4.1 (ETS: `ordered_set` insert 3.3x, `tab2list` 3.4x, `interleaved()` 1.8x, `set` insert 1.6x)
 - the four-atom-key process dictionary (3.1x, the control of OPT4.5; no step yet)

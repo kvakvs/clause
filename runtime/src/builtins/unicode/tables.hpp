@@ -71,18 +71,10 @@ std::span<const std::string_view> compat_tags() noexcept;
 // The single code points of unicode_util:pattern_whitespace/0, after its leading CR LF pair.
 std::span<const char32_t> pattern_whitespace() noexcept;
 
-// The value of the range holding `code`, or `fallback`.
-inline std::uint32_t lookup(std::span<const Range> ranges, char32_t code, std::uint32_t fallback) noexcept {
-    std::size_t low = 0;
-    std::size_t high = ranges.size();
-    while (low < high) {
-        const auto middle = low + (high - low) / 2;
-        if (ranges[middle].last < code) {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-    return low < ranges.size() && ranges[low].first <= code ? ranges[low].value : fallback;
-}
+// The property bits, category (an index of CATEGORIES) and combining class of `code`, and its decomposition entry
+// or null; any value above U+10FFFF has the defaults. Found through a block index (table_index.cpp).
+std::uint32_t flags_at(char32_t code) noexcept;
+std::uint32_t category_at(char32_t code) noexcept;
+std::uint32_t class_at(char32_t code) noexcept;
+const Decomposition *decomposition_at(char32_t code) noexcept;
 } // namespace clause::runtime::builtins::unicode_tables

@@ -27,7 +27,7 @@ char32_t code_point(std::int64_t value) {
 }
 
 // The combining class of a code point.
-std::uint32_t combining_class(char32_t code) { return tables::lookup(tables::class_ranges(), code, 0); }
+std::uint32_t combining_class(char32_t code) { return tables::class_at(code); }
 
 // [{CCC, CP}] of a run of points().
 Term class_pairs(ProcessContext &context, std::uint32_t offset, std::uint8_t size) {
@@ -94,9 +94,7 @@ TermResult<Term> case_of(ProcessContext &context, std::int64_t value) {
 }
 
 // flags(CP): the property bits of unicode_util.erl.
-Term flags(ProcessContext &, std::int64_t value) {
-    return small_term(tables::lookup(tables::flag_ranges(), code_point(value), 0));
-}
+Term flags(ProcessContext &, std::int64_t value) { return small_term(tables::flags_at(code_point(value))); }
 
 // The second code point of compose_pair/2, apart from the first.
 struct Second {

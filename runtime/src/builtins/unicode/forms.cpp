@@ -1,3 +1,5 @@
+#include "../../memory/heap_object.hpp"
+#include "../portions.hpp"
 #include "../text.hpp"
 #include "../typed.hpp"
 #include "code_points.hpp"
@@ -6,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <boost/container/small_vector.hpp>
+#include <clause/abi/equality.hpp>
 #include <string>
 #include <vector>
 
@@ -52,27 +55,87 @@ Term text_term(ProcessContext &context, const Text &codes, bool binary) {
     if (binary) {
         std::string text;
         for (const auto code : codes) {
+            // A surrogate has no UTF-8 form: OTP's binary construction fails with badarg.
+            if (code >= 0xD800 && code <= 0xDFFF) {
+                bad_argument();
+            }
             encode(code, text);
         }
         return need(factory.binary(std::as_bytes(std::span(text))));
     }
-    boost::container::small_vector<Term, 32> items;
+    // Code points are small integers: the list is built from their words (unicode word-level forms).
+    boost::container::small_vector<Word, 32> items;
     items.reserve(codes.size());
     for (const auto code : codes) {
-        items.push_back(need(factory.integer(static_cast<std::int64_t>(code))));
+        items.push_back(*abi::v1::NativeIntegerEncoding::encode(static_cast<std::int64_t>(code)));
     }
-    return need(factory.list(items));
+    return need(factory.list_of_words(items, need(factory.nil())));
+}
+
+// A code point read from a list cell, with its property bits (unicode word-level forms).
+struct Point {
+    char32_t code;
+    std::uint32_t bits;
+};
+
+bool is_cons(Word list) noexcept { return (list & static_cast<Word>(abi::v1::primary_mask)) == abi::v1::list_tag; }
+
+// The code point heading a validated list, read in place; none for the end or any other head.
+std::optional<Point> point_at(Word list) {
+    const auto value = is_cons(list) ? small(detail::TermAccess::trusted(list)[0]) : std::nullopt;
+    if (!value || *value < 0 || *value > 0x10FFFF) {
+        return std::nullopt;
+    }
+    const auto code = static_cast<char32_t>(*value);
+    return Point{.code = code, .bits = flags_of(code)};
+}
+
+// Whether a list is code points a form leaves as they are, up to its proper end: such a text is its own normal
+// form (ASCII for every form, Latin-1 for nfc), and the list answer is the list itself.
+bool already_normal(const Term &data, Form form) {
+    const std::int64_t last = form == Form::nfc ? 255 : 127;
+    auto rest = data.word();
+    for (; is_cons(rest); rest = detail::TermAccess::trusted(rest)[1]) {
+        const auto value = small(detail::TermAccess::trusted(rest)[0]);
+        if (!value || *value < 0 || *value > last) {
+            return false;
+        }
+    }
+    return rest == abi::v1::empty_list;
+}
+
+// Normalize the leading code points of a list that are clusters of their own, reading its cells as words with no
+// term per cluster; the answer is the first cell left to the cluster walk (unicode word-level forms).
+Term plain_prefix(ProcessContext &context, const Term &data, Form form, Text &codes) {
+    auto rest = data.word();
+    auto current = point_at(rest);
+    while (current) {
+        const auto after = detail::TermAccess::trusted(rest)[1];
+        const auto next = point_at(after);
+        const bool readable = next || after == abi::v1::empty_list;
+        if (!readable || !lone_cluster(current->code, current->bits, next ? next->bits : 0)) {
+            break;
+        }
+        append_normalized(context, current->code, form, codes);
+        rest = after;
+        current = next;
+    }
+    return detail::TermAccess::make(rest);
 }
 
 // unicode's characters_to_nf*_list and _binary loops: the normalized text; {error, Converted, Rest} at invalid UTF-8.
 Term normalized_text(ProcessContext &context, const Term &data, Form form, bool binary) {
+    if (data.is_cons()) {
+        need(detail::TermAccess::validate(data));
+        if (!binary && already_normal(data, form)) {
+            return data;
+        }
+    }
     Text codes;
-    Term rest = data;
-    auto next = normalized_term(context, rest, form);
+    auto next = normalized_term(context, plain_prefix(context, data, form, codes), form);
     while (next.is_cons()) {
         append_cluster(codes, next.head_unchecked());
-        rest = next.tail_unchecked();
-        next = normalized_term(context, rest, form);
+        next = normalized_term(context, plain_prefix(context, next.tail_unchecked(), form, codes), form);
     }
     auto converted = text_term(context, codes, binary);
     if (next.is_nil()) {
@@ -101,14 +164,39 @@ template <Form F, bool Binary> Term characters_to_form(ProcessContext &context, 
     }
 }
 
-// The code point argument of the property functions; badarg for anything else.
-char32_t code_point_of(const Term &term) {
-    const auto value = term.is_integer() ? term.integer_value() : std::unexpected(TermError::wrong_type);
+// The code point argument of the property functions, read from its word; badarg for anything else.
+char32_t code_point_of(Word word) {
+    const auto value = small(word);
     if (!value || *value < 0 || *value > 0x10FFFF) {
         bad_argument();
     }
     return static_cast<char32_t>(*value);
 }
+
+// The general categories of one group, or the one of that group named `name`, as bits by category index: the
+// property functions test a category against them without comparing names (unicode word-level forms).
+constexpr std::uint32_t categories(std::string_view group, std::string_view name = {}) {
+    std::uint32_t bits = 0;
+    for (std::size_t index = 0; index < unicode_tables::CATEGORIES.size(); ++index) {
+        const auto &[its_group, its_name] = unicode_tables::CATEGORIES.at(index);
+        if (its_group == group && (name.empty() || its_name == name)) {
+            bits |= std::uint32_t{1} << index;
+        }
+    }
+    return bits;
+}
+
+constexpr std::uint32_t LETTER = categories("letter");
+constexpr std::uint32_t LETTER_MODIFIER = categories("letter", "modifier");
+constexpr std::uint32_t NUMBER = categories("number");
+constexpr std::uint32_t NUMBER_LETTER = categories("number", "letter");
+constexpr std::uint32_t NUMBER_OTHER = categories("number", "other");
+constexpr std::uint32_t MARK = categories("mark");
+constexpr std::uint32_t MARK_ENCLOSING = categories("mark", "enclosing");
+constexpr std::uint32_t CONNECTOR = categories("punctuation", "connector");
+
+// The category of a code point as its bit.
+std::uint32_t category_bit(char32_t code) { return std::uint32_t{1} << category_index(code); }
 
 bool has(char32_t code, std::uint32_t bit) { return (flags_of(code) & bit) != 0; }
 
@@ -130,53 +218,57 @@ bool letter_not_pattern_syntax(char32_t code) { return !has(code, PATTERN_SYNTAX
 
 // unicode:is_id_start/1 above ASCII: letters and letter numbers, Other_ID_Start, no pattern syntax.
 bool id_start(char32_t code) {
-    const auto [group, name] = category_names(code);
-    if (group == "number" && name == "letter") {
+    const auto category = category_bit(code);
+    if ((category & NUMBER_LETTER) != 0) {
         return true;
     }
-    if (group == "letter") {
-        return name != "modifier" || letter_not_pattern_syntax(code);
+    if ((category & LETTER) != 0) {
+        return (category & LETTER_MODIFIER) == 0 || letter_not_pattern_syntax(code);
     }
     return has(code, OTHER_ID_START);
 }
 
 // unicode:is_id_continue/1 above ASCII for the categories it lists.
-std::optional<bool> id_continue_listed(char32_t code, std::string_view group, std::string_view name) {
-    if ((group == "punctuation" && name == "connector") || (group == "mark" && name != "enclosing")) {
+std::optional<bool> id_continue_listed(char32_t code, std::uint32_t category) {
+    if ((category & CONNECTOR) != 0 || (category & MARK & ~MARK_ENCLOSING) != 0) {
         return true;
     }
-    if (group == "number") {
-        return name != "other" || has(code, OTHER_ID_CONTINUE);
+    if ((category & NUMBER) != 0) {
+        return (category & NUMBER_OTHER) == 0 || has(code, OTHER_ID_CONTINUE);
     }
-    if (group == "letter") {
-        return name != "modifier" || letter_not_pattern_syntax(code);
+    if ((category & LETTER) != 0) {
+        return (category & LETTER_MODIFIER) == 0 || letter_not_pattern_syntax(code);
     }
     return std::nullopt;
 }
 
 // unicode:is_id_continue/1 above ASCII: the listed categories, else Other_ID_Start or Other_ID_Continue.
 bool id_continue(char32_t code) {
-    const auto [group, name] = category_names(code);
-    return id_continue_listed(code, group, name).value_or(has(code, OTHER_ID_START) || has(code, OTHER_ID_CONTINUE));
+    return id_continue_listed(code, category_bit(code))
+        .value_or(has(code, OTHER_ID_START) || has(code, OTHER_ID_CONTINUE));
 }
 
-Term boolean(ProcessContext &context, bool value) { return need(TermFactory(context).boolean(value)); }
+// The property functions are raw bodies: the code point is read from its word and the answer is a fixed atom word,
+// with no term on the way (unicode word-level forms).
+Word boolean(bool value) { return value ? abi::v1::true_atom : abi::v1::false_atom; }
 
-Term category1(ProcessContext &context, const Term &term) { return category_term(context, code_point_of(term)); }
-
-Term is_whitespace1(ProcessContext &context, const Term &term) {
-    return boolean(context, whitespace(code_point_of(term)));
+Word category1(ProcessContext &context, Arguments arguments) {
+    return category_term(context, code_point_of(arguments[0])).word();
 }
 
-Term is_id_start1(ProcessContext &context, const Term &term) {
-    const auto code = code_point_of(term);
-    return boolean(context, code < 128 ? ascii_letter(code) : id_start(code));
+Word is_whitespace1(ProcessContext & /*context*/, Arguments arguments) {
+    return boolean(whitespace(code_point_of(arguments[0])));
 }
 
-Term is_id_continue1(ProcessContext &context, const Term &term) {
-    const auto code = code_point_of(term);
+Word is_id_start1(ProcessContext & /*context*/, Arguments arguments) {
+    const auto code = code_point_of(arguments[0]);
+    return boolean(code < 128 ? ascii_letter(code) : id_start(code));
+}
+
+Word is_id_continue1(ProcessContext & /*context*/, Arguments arguments) {
+    const auto code = code_point_of(arguments[0]);
     const bool ascii = ascii_letter(code) || (code >= '0' && code <= '9') || code == '_';
-    return boolean(context, code < 128 ? ascii : id_continue(code));
+    return boolean(code < 128 ? ascii : id_continue(code));
 }
 
 constexpr std::array UNICODE_FORM_BUILTINS{
@@ -198,10 +290,10 @@ constexpr std::array UNICODE_FORM_BUILTINS{
     typed_entry<characters_to_form<Form::nfkc, true>>("unicode", "characters_to_nfkc_binary"),
     typed_entry<characters_to_form<Form::nfkd, false>>("unicode", "characters_to_nfkd_list"),
     typed_entry<characters_to_form<Form::nfkd, true>>("unicode", "characters_to_nfkd_binary"),
-    typed_entry<category1>("unicode", "category"),
-    typed_entry<is_whitespace1>("unicode", "is_whitespace"),
-    typed_entry<is_id_start1>("unicode", "is_id_start"),
-    typed_entry<is_id_continue1>("unicode", "is_id_continue"),
+    BuiltinEntry{"unicode", "category", 1, &guarded<category1>},
+    BuiltinEntry{"unicode", "is_whitespace", 1, &guarded<is_whitespace1>},
+    BuiltinEntry{"unicode", "is_id_start", 1, &guarded<is_id_start1>},
+    BuiltinEntry{"unicode", "is_id_continue", 1, &guarded<is_id_continue1>},
 };
 } // namespace
 } // namespace clause::runtime::builtins::unicode

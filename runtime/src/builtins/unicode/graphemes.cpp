@@ -110,7 +110,7 @@ class Cluster final {
         }
     }
 
-    static std::uint32_t flags(char32_t code) { return unicode_tables::lookup(unicode_tables::flag_ranges(), code, 0); }
+    static std::uint32_t flags(char32_t code) { return unicode_tables::flags_at(code); }
 
   private:
     std::u32string_view codes_;

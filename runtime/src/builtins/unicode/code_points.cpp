@@ -602,10 +602,22 @@ Term gc_term(ProcessContext &context, const Term &data) { return Clusters(contex
 
 Next split(const Term &result) { return {.item = need(result.head()), .rest = need(result.tail())}; }
 
-std::uint32_t flags_of(char32_t code) { return tables::lookup(tables::flag_ranges(), code, 0); }
+std::uint32_t flags_of(char32_t code) { return tables::flags_at(code); }
+
+bool lone_cluster(char32_t code, std::uint32_t bits, std::uint32_t next_bits) {
+    // The classes whose clusters gc_class builds with their own rules, and the Hangul syllable range it tests.
+    constexpr std::uint32_t STARTS =
+        PREPEND | REGIONAL | HANGUL_L | HANGUL_V | HANGUL_T | HANGUL_LV | HANGUL_LVT | EXT_PICT | CONSONANT;
+    if (code == '\r' || (bits & STARTS) != 0 || (code >= 44000 && code <= 56000)) {
+        return false;
+    }
+    return (bits & CONTROL) != 0 || (next_bits & (EXTEND | ZWJ)) == 0;
+}
+
+std::uint32_t category_index(char32_t code) { return tables::category_at(code); }
 
 std::pair<std::string_view, std::string_view> category_names(char32_t code) {
-    return tables::CATEGORIES.at(tables::lookup(tables::category_ranges(), code, tables::NOT_ASSIGNED));
+    return tables::CATEGORIES.at(category_index(code));
 }
 
 namespace {
@@ -650,14 +662,15 @@ constexpr std::array<CategoryAtoms, tables::CATEGORIES.size()> CATEGORY_ATOMS{{
 } // namespace
 
 Term category_term(ProcessContext &context, char32_t code) {
-    const auto index = tables::lookup(tables::category_ranges(), code, tables::NOT_ASSIGNED);
+    const auto index = category_index(code);
     const auto [group, name] = CATEGORY_ATOMS.at(index);
     // The two tables are written out separately and must spell the same tuples.
     assert(group->spelling() == tables::CATEGORIES.at(index).first &&
            name->spelling() == tables::CATEGORIES.at(index).second);
-    TermFactory factory(context);
-    const std::array parts{need(factory.atom(*group)), need(factory.atom(*name))};
-    return need(factory.tuple(parts));
+    // The tuple is built from the two atom words (unicode word-level forms).
+    auto &atoms = context.atom_storage();
+    const std::array parts{need(atoms.intern(*group)).word(), need(atoms.intern(*name)).word()};
+    return need(TermFactory(context).tuple_of_words(parts));
 }
 
 Term mapped_first(ProcessContext &context, const Term &data, Case which) {

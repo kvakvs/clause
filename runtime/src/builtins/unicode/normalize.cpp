@@ -27,13 +27,7 @@ using Terms = boost::container::small_vector<Term, INLINE_CODES>;
 
 bool is_hangul(char32_t code) { return code >= 0xAC00 && code <= 0xD7A3; }
 
-std::uint32_t combining_class(char32_t code) { return tables::lookup(tables::class_ranges(), code, 0); }
-
-const tables::Decomposition *decomposition(char32_t code) {
-    const auto entries = tables::decompositions();
-    const auto found = std::ranges::lower_bound(entries, code, {}, &tables::Decomposition::code_point);
-    return found != entries.end() && found->code_point == code ? &*found : nullptr;
-}
+std::uint32_t combining_class(char32_t code) { return tables::class_at(code); }
 
 Run tagged_run(std::uint32_t offset, std::uint8_t size) {
     Run run;
@@ -58,7 +52,7 @@ Run decomposed_point(char32_t code, bool compat) {
     if (is_hangul(code)) {
         return hangul_jamo(code);
     }
-    const auto *entry = decomposition(code);
+    const auto *entry = tables::decomposition_at(code);
     if (entry != nullptr && compat && entry->compat_tag != 0) {
         return tagged_run(entry->compat, entry->compat_size);
     }
@@ -234,18 +228,23 @@ Codes compose_compat(ProcessContext &context, const Codes &codes) {
     }
 }
 
+// The code points of a cluster's normal form.
+Codes normalized_codes(ProcessContext &context, const Codes &cluster, Form form) {
+    auto codes = decomposed(cluster, form == Form::nfkd || form == Form::nfkc);
+    if (form == Form::nfc) {
+        return compose(codes);
+    }
+    return form == Form::nfkc ? compose_compat(context, codes) : codes;
+}
+
+// The highest code point a form leaves as it is: ASCII, and for nfc all of Latin-1.
+char32_t last_unchanged(Form form) { return form == Form::nfc ? 255 : 127; }
+
 // The normalized cluster as OTP's term: one code point bare, except that nfkc keeps a list for a cluster whose
 // decomposition has several code points (compose_compat_0 builds a list there).
 Term normalized_cluster(ProcessContext &context, const Codes &cluster, Form form) {
-    switch (form) {
-    case Form::nfd:
-        return cluster_term(context, decomposed(cluster, false));
-    case Form::nfkd:
-        return cluster_term(context, decomposed(cluster, true));
-    case Form::nfc:
-        return cluster_term(context, compose(decomposed(cluster, false)));
-    case Form::nfkc:
-        break;
+    if (form != Form::nfkc) {
+        return cluster_term(context, normalized_codes(context, cluster, form));
     }
     const auto codes = decomposed(cluster, true);
     if (codes.size() <= 1) {
@@ -258,12 +257,22 @@ Term normalized_cluster(ProcessContext &context, const Codes &cluster, Form form
     return need(TermFactory(context).list(items));
 }
 
-// The clusters each form leaves as they are: ASCII, and for nfc all of Latin-1.
+// The clusters each form leaves as they are.
 bool unchanged(const Term &cluster, Form form) {
     const auto code = cluster.is_integer() ? cluster.integer_value() : std::unexpected(TermError::wrong_type);
-    return code && *code >= 0 && *code <= (form == Form::nfc ? 255 : 127);
+    return code && *code >= 0 && *code <= static_cast<std::int64_t>(last_unchanged(form));
 }
 } // namespace
+
+void append_normalized(ProcessContext &context, char32_t code, Form form,
+                       boost::container::small_vector_base<char32_t> &out) {
+    if (code <= last_unchanged(form)) {
+        out.push_back(code);
+        return;
+    }
+    const auto codes = normalized_codes(context, Codes{code}, form);
+    out.insert(out.end(), codes.begin(), codes.end());
+}
 
 Term normalized_term(ProcessContext &context, const Term &data, Form form) {
     auto next = gc_term(context, data);
