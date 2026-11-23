@@ -1127,3 +1127,11 @@ gotchas and user directions not recorded elsewhere.
 - Golden work directories: run.py deletes `<case>/Debug` (executables, per-run cache; was 38 GB after a full gate)
   when a case passes or skips, keeps it on failure, and always keeps `<case>/Debug-cache` (2026-11-23). To inspect a
   passing executable, run clau by hand. `git worktree prune` clears registrations of wiped build/bench-base trees.
+- OPT4 second pass (2026-11-23): after the Term API costs are gone, a builtin's time is (1) the generic
+  reservation for its result (use tuple_of/list_of/cons_of of builtins/portions.hpp, or TermFactory::*_of_words:
+  they bump), (2) the frame transfer of the call (a bridge builtin that never traps or waits is DIRECT in
+  abi/include/clause/abi/builtins.hpp: one word there, 2x on put/get), (3) binary searches of big sorted tables
+  (unicode/table_index.cpp block index). A kernel whose input is sorted hides the unsorted cost: keep a shuffled
+  twin (paths.ets_insert_shuffled). Fixture texts written for a new fast path found an old OTP difference
+  (surrogates in characters_to_nf*_binary): always regenerate the golden from OTP after adding them.
+  .state/scripts/ctest_full_heap.cmd runs the heap/GC/ETS/unicode tests in full mode (it does not build).

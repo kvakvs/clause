@@ -86,7 +86,9 @@ builtin and service calls), `RuntimeOptions` + `RuntimeExtension` for extension 
   A raise records raw frames; the stack term is built when taken. A `try` without a stack variable
   takes the exception with `CLAUSE_caught_v1` (no term, frames kept in the context) and re-raises
   with `CLAUSE_rethrow_v1` (OPT4.4). The process dictionary keeps a hash index from 16 entries
-  (OPT4.5).
+  (OPT4.5). Builtins that build a small result from words bump it off the heap block or the newest
+  fragment (`TermAccess::bump_tuple`/`bump_list`, `builtins/portions.hpp`), as generated code
+  allocates; the reservation is the fallback.
 - **Code server**: registered modules, exports, builtins, literal heaps, atom caches, interpreted
   modules (from `clause_interp`).
 - **Terms**: one-word tagged terms (ERTS-like), all Erlang kinds, term order and printing. Pids, ports and

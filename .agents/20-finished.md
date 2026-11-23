@@ -272,6 +272,15 @@ the previous step unless noted; the luerl euler run went from 21 s (O2, before p
   `maps:update_with` 30 keys 0.88x; the 8-key `update_with` stays in the plan (2.07x) — `b3bb6d9d`
 - **OPT4.8** the list probe isolated: `lists:split` 0.36x and `length` 1.01x of OTP with no change; `lists:merge`
   walks words and shares the tail, 58.3 to 9.2 ms (OTP 16.8, from 3.3x behind to 0.55x) — `31629042`
-- **OPT4.1, OPT4.6, OPT4.7** first changes in, steps still open in the plan: ETS `ordered_set` insert 268 to
-  186 ms and `tab2list` 126 to 95.6 (`6ec84eb5`); unicode normal forms 115 to 60 ms and `category` 47.4 to 18.9
-  (`ce7e1f86`); interpreted calls 2.42 to 1.78 s for `deep(300000)` (`a51cfbd9`)
+- **OPT4.1, OPT4.6, OPT4.7** changes in, steps still open in the plan with what is left (figures: Clause before
+  the tier, now, OTP; idle PC 2026-11-23):
+  - ETS (`6ec84eb5`, `1c20d6d1`, `085481eb`): `tab2list` 126 / 40 / 27 ms, `ordered_set` insert in order
+    268 / 88 / 57 (shuffled keys 152 against 78), `set` insert 165 / 131 / 99
+  - unicode (`ce7e1f86`, `72c41c7c`, `23b141d8`, `acec178e`): normal forms 115 / 20 / 7.4 ms, `category`
+    47.4 / 5.6 / 3.4, properties 20.0 / 4.4 / 4.7 (ahead)
+  - interpreted calls (`a51cfbd9`): `deep(300000)` 2.42 / 1.80 s, OTP's bare `erl_eval` 0.23
+- **Bumped word builders** (`23b141d8`, `1c20d6d1`): `TermFactory::tuple_of_words`/`list_of_words` and
+  `tuple_of`/`list_of`/`cons_of` (`builtins/portions.hpp`) bump their words off the heap block or the newest
+  fragment, as generated code allocates, instead of a reservation; the gain is in the ETS and unicode figures
+- **Direct calls** (`acec178e`) of `put/2`, `get/1`, `erase/1`, `maps:get/3` and the unicode builtins: four atom
+  keys in the process dictionary 158 to 88 ms (OTP 51), 30-key map put/get 9.5 to 7.1 ms (OTP 15)
