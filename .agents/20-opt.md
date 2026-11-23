@@ -464,6 +464,19 @@ most gaps:
 - **Where:** `library/stdlib/clause_interp.erl`, `runtime/src/builtins/interpreted.cpp`.
 - **Open:** the cost per call split between the `error_handler` route into the module, the frames
   kept in the process dictionary (`'$clause_interp_stack'`) and the evaluation itself.
+- **Release** (2026-11-23, busy PC, coarse): `deep(300000)` 2.59 s, 8.6 us an interpreted call
+  (the Debug figure was 65-80).
+- **Profile** (`build/prof`): flat, but 14% C++ exception unwinding in ntdll: `clause_erl_eval`'s
+  matcher throws `NoMatch` for every clause that does not match (`count(0, Acc)` on each call);
+  the bindings orddict orders variable names through `structural_order` (about 8%).
+- **Done, timing pending** (the three builds run back to back: 2.59, 2.08, 1.87 s):
+  - `Glancer` looks at a pattern's simple nodes (literals, `[]`, conses, tuples, new variables) in
+    the matcher's order and answers `nomatch` without a throw; anything else goes to the matcher;
+  - `structural_order` orders two atoms by `atom_order` before its walk (every caller: orddicts,
+    `lists`, ETS keys).
+- **Open:** OTP's `erl_eval` time on the same forms (not measured yet); what is left is spread over
+  `erl_eval`'s own steps (`Term::kind` 13%, the `seq` loop 7%, heap allocation 6%, tuple builds),
+  with no single cost above that.
 
 ### OPT4.8 List probe: not isolated
 

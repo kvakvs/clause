@@ -488,6 +488,94 @@ class Matcher final {
     Bindings outer_;
 };
 
+// What a look at a pattern tells before the matcher runs (throw-free mismatches).
+enum class Glance : std::uint8_t {
+    // Every node seen is one the term fits.
+    fits,
+    // The matcher would throw NoMatch at the node reached.
+    mismatch,
+    // The node reached needs the matcher: nothing is known from there on.
+    unknown,
+};
+
+// Walks the simple nodes of a pattern (literals, [], conses, tuples, new variables) in the matcher's order and tells
+// a mismatch without an exception: an interpreted call tries its clauses in turn, and each clause that does not
+// match cost a C++ throw and its unwinding (throw-free mismatches). It stops at the first node of any other kind, so
+// it reports a mismatch only where the matcher would throw NoMatch before anything else.
+class Glancer final {
+  public:
+    explicit Glancer(const Bindings &bindings) : bindings_(bindings) {}
+
+    Glance at(const Subject &subject) const {
+        using Rule = Glance (Glancer::*)(const Subject &) const;
+
+        struct Clause {
+            std::string_view tag;
+            std::size_t size;
+            Rule rule;
+        };
+
+        static constexpr auto CLAUSES = std::to_array<Clause>({
+            {"atom", 3, &Glancer::literal},
+            {"integer", 3, &Glancer::literal},
+            {"float", 3, &Glancer::literal},
+            {"char", 3, &Glancer::literal},
+            {"string", 3, &Glancer::literal},
+            {"var", 3, &Glancer::variable},
+            {"nil", 2, &Glancer::nil},
+            {"cons", 4, &Glancer::cons},
+            {"tuple", 3, &Glancer::tuple},
+        });
+        const auto &p = subject.pattern;
+        const auto tag = forms::tag_of(p);
+        const auto size = p.is_tuple() ? p.tuple_size_unchecked() : 0;
+        for (const auto &clause : CLAUSES) {
+            if (clause.tag == tag && clause.size == size) {
+                return (this->*clause.rule)(subject);
+            }
+        }
+        return Glance::unknown;
+    }
+
+  private:
+    static Glance verdict(bool holds) { return holds ? Glance::fits : Glance::mismatch; }
+
+    Glance literal(const Subject &subject) const {
+        return verdict(string::same(subject.term, element(subject.pattern, 2)));
+    }
+
+    // A new variable binds anything; one already bound is compared by the matcher.
+    Glance variable(const Subject &subject) const {
+        const auto name = element(subject.pattern, 2);
+        return is_atom(name, "_") || !bindings_.find(name) ? Glance::fits : Glance::unknown;
+    }
+
+    Glance nil(const Subject &subject) const { return verdict(subject.term.is_nil()); }
+
+    Glance cons(const Subject &subject) const {
+        if (!subject.term.is_cons()) {
+            return Glance::mismatch;
+        }
+        const auto head = at({element(subject.pattern, 2), subject.term.head_unchecked()});
+        return head == Glance::fits ? at({element(subject.pattern, 3), subject.term.tail_unchecked()}) : head;
+    }
+
+    Glance tuple(const Subject &subject) const {
+        const auto elements = forms::elements(element(subject.pattern, 2));
+        if (!subject.term.is_tuple() || subject.term.tuple_size_unchecked() != elements.size()) {
+            return Glance::mismatch;
+        }
+        auto seen = Glance::fits;
+        for (std::size_t index = 0; index < elements.size() && seen == Glance::fits; ++index) {
+            seen = at({elements[index], subject.term.tuple_element_unchecked(index)});
+        }
+        return seen;
+    }
+
+    // The bindings so far: a variable they hold is not new.
+    const Bindings &bindings_;
+};
+
 // The roles of the arguments (typed.hpp's Named).
 struct PatternRole;
 struct TermRole;
@@ -506,6 +594,9 @@ Term match4(ProcessContext &context, const PatternArg &p, const TermArg &term, c
             const OuterArg &outer) {
     const forms::Builder build(context);
     Bindings bindings(build, bs.term);
+    if (Glancer(bindings).at({p.term, term.term}) == Glance::mismatch) {
+        return build.atom("nomatch"_atom);
+    }
     Matcher matcher(context, outer.term);
     try {
         matcher.pattern({p.term, term.term}, bindings);

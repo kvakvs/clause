@@ -6,6 +6,7 @@
 #include "identities.hpp"
 #include "maps.hpp"
 #include "records.hpp"
+#include "word_order.hpp"
 #include <algorithm>
 #include <array>
 #include <compare>
@@ -305,6 +306,11 @@ TermResult<int> compare(const Term &left, const Term &right, bool exact) {
 
 TermResult<int> structural_order(const Term &left, const Term &right, bool exact) noexcept {
     if (const auto order = small_order(left.word(), right.word())) {
+        return *order;
+    }
+    // Two atoms order by their spellings, read from the atom table without the walk below (atom fast path): keys of
+    // orddicts, maps and ordered tables are mostly atoms.
+    if (const auto order = atom_order(left.word(), right.word())) {
         return *order;
     }
     for (const auto *value : {&left, &right}) {
