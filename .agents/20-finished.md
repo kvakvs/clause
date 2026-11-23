@@ -250,3 +250,6 @@ the previous step unless noted; the luerl euler run went from 21 s (O2, before p
   `a36ed84a`
 - **OPT0.25** per-worker run queues with stealing and neighbor balancing; fan_in 1.7-3.8x —
   `904e9cd1`
+- **OPT4.5** process dictionary hash index from 16 entries (open addressing over entry positions, term
+  hash, word-level key equality); 2000 tuple-key `put`/`get`/`erase` 3166 to 1.5 ms (OTP 1.4), four
+  atom keys unchanged (155 to 161 ms, within noise)

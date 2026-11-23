@@ -371,7 +371,11 @@ make benchmark BENCH_ARGS="--repeat 9"         # other hosts
   libraries (`libraries.qlc`: `qlc_pt` transforms of queries and
   modules shaped like `qlc_SUITE` cases, timed together) and float loops
   (`float.`: accumulators, mandelbrot, comparisons with a parameter, unary minus
-  and `float/1`, `is_float/1` guards, floats crossing calls). Iteration counts make every kernel last 1-2 s on OTP, so timer
+  and `float/1`, `is_float/1` guards, floats crossing calls) and the slow paths
+  the long-test review found (`paths.`, plan 20 tier OPT4: ETS bulk operations
+  and portions, small-map updates through variable atom keys, raise and catch,
+  the process dictionary, unicode forms and list probes, at the sizes the review
+  measured, so some last only milliseconds). Iteration counts make every kernel last 1-2 s on OTP, so timer
   resolution and host noise stay small against it; socket kernels grow the work
   per connection, not the number of sockets. Untimed, the warm-up and the timed
   calls each wait until the processes they spawned have exited (`processes_left`

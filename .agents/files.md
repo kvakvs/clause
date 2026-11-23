@@ -90,7 +90,7 @@ to another node, its option split, SPAWN_REQUEST/SPAWN_REPLY read; GROUP_LEADER 
 | `docs/` | Reference notes, index `docs/README.md`; `asn1.md` ASN.1 specifications; `docs/libraries/` the library applications (`library.md`, `io.md`, `crypto.md`, `mnesia.md`, `mnesia-protocol.md` OTP mnesia's observed files and messages) |
 | `runtime/design/` | Runtime design contracts |
 | `references/` | `otp-pin.cmake`; ignored `otp/` checkout (`docs/otp-reference.md`) |
-| `benchmarks/` | Manual OTP comparison (`bench_library.erl`: `libraries.` kernels, `qlc_pt` today; `bench_float.erl`: `float.` loop kernels), `run.py` (job-object/`--cpus` pinning), `compile_times.py` (clau phase/pass timings, A/B), ignored `history/` |
+| `benchmarks/` | Manual OTP comparison (`bench_library.erl`: `libraries.` kernels, `qlc_pt` today; `bench_float.erl`: `float.` loop kernels; `bench_paths.erl`: `paths.` slow paths of plan 20 tier OPT4), `run.py` (job-object/`--cpus` pinning), `compile_times.py` (clau phase/pass timings, A/B), ignored `history/` |
 | `examples/` | `compile/`, `project/` |
 | `.agents/` | Plans, map, history, AI notes |
 | Local/generated | `build/`, `thirdparty/` (incl. `tools/erlfmt/`), `.venv-quality/` |

@@ -8,6 +8,9 @@ namespace clause::runtime::builtins {
 // persistent term builtins (step 41M2).
 std::uint64_t term_hash(ProcessContext &context, const Term &term);
 
+// term_hash of a word of the calling process, admitting no Term. Added for the process dictionary index.
+std::uint32_t word_hash(ProcessContext &context, Word word);
+
 // OTP's make_hash, the hash behind erlang:phash/2, by which dict and sets (version 1) place keys in their buckets
 // (plan 21 step LIB2).
 std::uint32_t make_hash(ProcessContext &context, const Term &term);

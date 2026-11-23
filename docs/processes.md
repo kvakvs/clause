@@ -422,9 +422,14 @@ and `1.0` are two keys).
   ([process_dictionary.hpp](../runtime/include/process_dictionary.hpp)) and
   visited as collection roots ([roots](runtime-heap.md#roots-and-safe-points));
   they are released with the process.
-- The order of `get/0` and `get_keys/0,1` is unspecified, as in OTP. Lookup
-  scans the entries linearly; immediate keys compare by word. `put/2`, `get/1`
-  and `erase/1` take and return the entry words as they are, admitting no term.
+- The order of `get/0` and `get_keys/0,1` is unspecified, as in OTP. `put/2`,
+  `get/1` and `erase/1` take and return the entry words as they are, admitting
+  no term.
+- Lookup: a dictionary below 16 entries is searched entry by entry (immediate
+  keys compare by word). From 16 entries on it keeps a hash index (plan 20 step
+  OPT4.5): open-addressing slots of entry positions beside the entries, hashed
+  by the key's term hash (an immediate's own bits), which a collection does not
+  change. Erasing moves the last entry into the freed place in both.
 
 ## Timers
 

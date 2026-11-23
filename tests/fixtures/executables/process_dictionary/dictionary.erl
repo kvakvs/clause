@@ -17,6 +17,11 @@ main(_) ->
     [put({n, N}, lists:seq(1, N rem 7)) || N <- lists:seq(1, 500)],
     churn(300),
     io:format("~p~n", [{get({n, 496}), length(get_keys()), get({key, [1, 2]})}]),
+    %% Erased from a dictionary large enough to be indexed: the other keys are still found, and erased ones return.
+    Erased = [erase({n, N}) || N <- lists:seq(1, 500, 3)],
+    Left = [get({n, N}) || N <- [1, 2, 3, 4, 250, 499, 500]],
+    Found = length([N || N <- lists:seq(1, 500), get({n, N}) =/= undefined]),
+    io:format("~p~n", [{length(Erased), length(get_keys()), Found, Left, get(1.0), put({n, 4}, again), get({n, 4})}]),
     Self = self(),
     spawn(fun() -> Self ! {child, get(b), put(b, child), get(b)} end),
     receive

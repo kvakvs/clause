@@ -320,6 +320,28 @@ Added 2026-11-23 (user direction) from the VAL16 review of the long tests
 - Suspects are marked as such: none was profiled. Profile before building.
 - Steps are ordered by measured ratio, largest first; the two compile-time steps come last.
 
+**Release baseline** (2026-11-23, `benchmarks/bench_paths.erl`, `make-benchmark.bat --only
+bench_paths --no-lto`, pinned 0-15, median of 3, HEAD `8fb2774a`); the Debug ratios above overstate
+most gaps:
+
+| Kernel (`paths.`)       | OTP JIT ms | Clause O2 ms | Clause / OTP |
+| ----------------------- | ---------- | ------------ | ------------ |
+| `dictionary_tuple_keys` | 1.5        | 3166         | 2061x        |
+| `unicode_nfc` (nfd, nfkc, nfkd alike) | 7.9 | 115    | 14.6x        |
+| `unicode_category`      | 3.5        | 47.4         | 13.6x        |
+| `raise_catch`           | 50.7       | 568          | 11.2x        |
+| `ets_insert_ordered`    | 58.8       | 268          | 4.56x        |
+| `ets_tab2list`          | 30.3       | 126          | 4.17x        |
+| `unicode_property`      | 4.9        | 20.0         | 4.07x        |
+| `map_put_get_30`        | 15.9       | 54.6         | 3.44x        |
+| `list_merge`            | 17.5       | 58.3         | 3.33x        |
+| `map_update_with_8`     | 6.1        | 12.1         | 1.97x        |
+| `ets_interleaved`       | 408        | 739          | 1.81x        |
+| `ets_insert_set`        | 106        | 165          | 1.55x        |
+| `list_length`           | 275        | 300          | 1.09x        |
+| `map_update_with_30`    | 16.1       | 13.5         | 0.84x        |
+| `list_split`            | 28.8       | 10.6         | 0.37x        |
+
 ### OPT4.1 ETS: interleaved portions, inserts and `tab2list`
 
 - **Measured:** `ets_portions`' `interleaved()` took 1.9-3.3 s a round against OTP's 10 ms (190x or
@@ -374,19 +396,6 @@ Added 2026-11-23 (user direction) from the VAL16 review of the long tests
 - **Suspect (unconfirmed):** the stack trace is built as a term at each raise even when no handler
   binds it; OTP keeps the raw trace and builds the term on demand.
 - **Keep:** stack traces, `erlang:raise/3`, `catch` values and error reports exactly as today.
-
-### OPT4.5 Process dictionary index
-
-- **Measured:** 2000 `put/2` with tuple keys took 4.9 s and 2000 `get/1` 5.9 s; with integer keys
-  15 ms. OTP ran the whole `process_dictionary` program in 0.24 s.
-- **Where:** `runtime/src/builtins/erlang/dictionary.cpp`: `find()` is `std::ranges::find_if` over
-  the entry vector, so every access is linear and n entries cost n squared. A compound key also pays
-  two `Term::from_word` and `exactly_equal` per entry passed (about 2.4 us in Debug, by division).
-- **Build:** a hash index over the entries (OTP's dictionary is a hash table), and a word-level
-  exact comparison with no `Term` staging for compound keys.
-- **Keep:** the order of `get/0` and `get_keys/0,1` the goldens fix (OTP leaves it unspecified);
-  entries stay collector roots; the raw `get/1`/`put/2` path of OPT0.15 must not slow down for a
-  dictionary of a few atom keys (negative control: euler).
 
 ### OPT4.6 Unicode normalization and property lookups
 
@@ -652,7 +661,7 @@ Then the steps with no 69A kernel:
 Tier OPT4 (measured on the Debug runtime only; each step starts with a Release measurement):
 
 - OPT4.1 (ETS portions, 190x or more), OPT4.2 (map updates, 120-290x), OPT4.3 (mnesia, 260x)
-- OPT4.4 (raise and catch, 85x or more), OPT4.5 (process dictionary, quadratic)
+- OPT4.4 (raise and catch, 85x or more)
 - OPT4.6 (unicode, 25x or more), OPT4.7 (interpreted calls), OPT4.8 (list probe, not isolated)
 - OPT4.9 and OPT4.10 (compile time), independent of the rest
 

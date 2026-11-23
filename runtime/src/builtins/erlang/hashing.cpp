@@ -677,6 +677,8 @@ constexpr std::array HASHING_BUILTINS{
 
 std::uint64_t term_hash(ProcessContext &context, const Term &term) { return Hash2{}.of(context, term.word()); }
 
+std::uint32_t word_hash(ProcessContext &context, Word word) { return Hash2{}.of(context, word); }
+
 std::uint32_t make_hash(ProcessContext &context, const Term &term) { return Hash1{}.of(context, term.word()); }
 } // namespace clause::runtime::builtins
 
