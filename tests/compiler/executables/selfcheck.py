@@ -68,8 +68,19 @@ def expect_cached(name, output, cached):
             sys.exit(f'{name}: expected one {"cached" if cached else "fresh"} compile line for {policy}, got {lines}')
 
 
+def expect_work_cleanup(tool, root, failed_work, suffix):
+    """Requires a failed case to keep its executable, and a passed one to lose its work directory but not its compile
+    cache (added for passed test cleanup)."""
+    if not (failed_work / 'O0-positional' / f'broken{suffix}').is_file():
+        sys.exit('failed case: expected its executable to be kept')
+    passed_work = root / 'passed'
+    status, output = run_runner(tool, passed_work, cases.CASES / 'demo', suffix)
+    if status != 0 or passed_work.exists() or not (passed_work.with_name('passed-cache') / 'cache').is_dir():
+        sys.exit(f'passed case: expected exit 0, no work directory and a kept cache; exit {status}\n{output}')
+
+
 def main():
-    """Checks the failure reports and the kept compile cache against a disposable copy of the demo case."""
+    """Checks the failure reports, work cleanup and kept compile cache against a disposable copy of the demo case."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('tool', help='clau executable')
     parser.add_argument('work', type=pathlib.Path, help='scratch directory')
@@ -81,6 +92,7 @@ def main():
     status, output = run_runner(options.tool, work, case_dir, options.suffix)
     expect('wrong golden', status, output, WRONG_GOLDEN)
     expect_cached('wrong golden', output, False)
+    expect_work_cleanup(options.tool, options.work, work, options.suffix)
     status, output = run_runner(options.tool, work, case_dir, options.suffix)
     expect('wrong golden, warm cache', status, output, WRONG_GOLDEN)
     expect_cached('wrong golden, warm cache', output, True)

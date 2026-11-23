@@ -319,6 +319,15 @@ def kept_build_dir(work, options):
     return work.with_name(work.name + '-cache')
 
 
+def remove_passed_work(work):
+    """Deletes a passed case's executables and per-run cache, which no later run reuses (added for passed test cleanup).
+    A file still held open only leaves the directory to the next run's prepare; the kept compile cache stays."""
+    try:
+        nodes.remove_tree(work)
+    except OSError as error:
+        print(f'note: work directory not fully removed: {error}')
+
+
 def main():
     """Checks one case or program directory against its golden under the fast or full policy matrix."""
     global RUN_TIMEOUT, EPMD_EXECUTABLE, ESCRIPT  # pylint: disable=global-statement
@@ -362,6 +371,8 @@ def main():
         failures += count
         skips += sum(line.startswith('skip ') for line in lines)
     print(f'{case_dir.name}: {failures} failure(s)')
+    if not failures:
+        remove_passed_work(work)
     sys.exit(1 if failures else SKIPPED if skips else 0)
 
 

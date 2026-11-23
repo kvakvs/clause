@@ -156,6 +156,9 @@ cmake --build build/debug --target check-quality-all  # whole tree
   edited source replaces the case's entries, so the caches stay at one
   generation. Full mode compiles cold, so the full gate keeps cold compiles
   covered; `--lto` and other-target runs compile cold too.
+- The golden runner deletes a case's work directory (its executables and
+  per-run cache) once the case passes or skips, since each run recreates it.
+  A failed case keeps it for debugging, and `<work>-cache` always stays.
 - A program that links kernel/stdlib compiles about 83 modules, about 10 s
   alone, so a fast test links at most one and keeps its link-free checks; the
   other links are a `full_only` test of the same driver with a mode argument

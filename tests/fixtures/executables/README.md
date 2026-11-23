@@ -97,6 +97,10 @@ stays at one generation (about 40 MB for a case linking kernel and stdlib).
 Full mode, `--lto` and other-target runs compile cold, so the full gate keeps
 cold compiles covered.
 
+The runner deletes the work directory, with its executables and per-run cache,
+when a case passes or skips, because the next run recreates it. A failed case
+keeps it for debugging.
+
 `executables_selfcheck` proves a wrong golden fails with that diff, also when
 the cache replays the compile, that an edited source recompiles, and that a
 stale golden fails before linking. The tests need the runtime library and

@@ -1124,6 +1124,6 @@ gotchas and user directions not recorded elsewhere.
   declaration) and docs/abi.md. PowerShell `>` writes UTF-16: redirect inside `cmd /c '... > log 2>&1'`. A cmd
   script's exit status is lost through that wrapper: grep the log for the result. Bash heredocs broke on every
   script with apostrophes again: Write the .py into F:/CLAUSE/scratch and run it.
-- Golden work directories under build/debug/tests/compiler/executables/<case>/{Debug,Debug-cache} pile up (38 GB
-  after a full gate); the ones not touched since the last clau relink are dead weight and safe to delete when no
-  gate runs (user asked 2026-11-23). `git worktree prune` clears registrations of wiped build/bench-base trees.
+- Golden work directories: run.py deletes `<case>/Debug` (executables, per-run cache; was 38 GB after a full gate)
+  when a case passes or skips, keeps it on failure, and always keeps `<case>/Debug-cache` (2026-11-23). To inspect a
+  passing executable, run clau by hand. `git worktree prune` clears registrations of wiped build/bench-base trees.
