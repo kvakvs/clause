@@ -1,7 +1,9 @@
+#include "../../memory/heap_object.hpp"
 #include "../../terms/structural_order.hpp"
 #include "list_walk.hpp"
 #include <algorithm>
 #include <array>
+#include <clause/abi/equality.hpp>
 #include <terms.hpp>
 
 // The lists builtins that merge sorted lists and sort by key (lists merges, docs/builtins.md#lists-module):
@@ -24,6 +26,16 @@ class Ordering final {
         return need(detail::structural_order(keyed(left), keyed(right)));
     }
 
+    // The same of two element words of the caller's lists: equal words and small integers are ordered as words, with
+    // no Term (word-level merges).
+    int compare(Word left, Word right) const {
+        if (key_ == 0 && left == right) {
+            return 0;
+        }
+        const auto small = key_ == 0 ? detail::small_order(left, right) : std::nullopt;
+        return small ? *small : compare(detail::TermAccess::make(left), detail::TermAccess::make(right));
+    }
+
   private:
     // The key of a tuple element; badarg for anything else, as element/2 raises in OTP's clauses.
     Term keyed(const Term &element) const {
@@ -36,16 +48,23 @@ class Ordering final {
     std::size_t key_;
 };
 
-// The elements of the rest a merge appends; badarg for an improper list, as lists:reverse/2 raises in OTP's merges.
-std::vector<Term> appended(Term rest) {
-    std::vector<Term> elements;
-    for (; rest.is_cons(); rest = rest.tail_unchecked()) {
-        elements.push_back(rest.head_unchecked());
+// Whether a word names a cons cell.
+bool is_cons(Word list) noexcept { return (list & static_cast<Word>(abi::v1::primary_mask)) == abi::v1::list_tag; }
+
+// The head and tail words of a cons cell of a validated list, read in place (word-level merges).
+const Word *cell(Word list) noexcept { return detail::TermAccess::trusted(list); }
+
+// The rest a merge appends, which it shares as the result's tail; badarg for an improper list, as lists:reverse/2
+// raises in OTP's merges.
+Term proper_rest(Word rest) {
+    auto at = rest;
+    while (is_cons(at)) {
+        at = cell(at)[1];
     }
-    if (!rest.is_nil()) {
+    if (at != abi::v1::empty_list) {
         bad_argument();
     }
-    return elements;
+    return detail::TermAccess::make(rest);
 }
 
 // The other list of a merge with [], as it is; function_clause unless it is a list.
@@ -57,27 +76,27 @@ Term other_list(const Term &other) {
 }
 
 struct Walk {
-    // The merged elements so far and the rests of both lists.
-    std::vector<Term> result;
-    Term left;
-    Term right;
+    // The merged element words so far and the rests of both lists (word-level merges).
+    std::vector<Word> result;
+    Word left;
+    Word right;
 };
 
 // Take the smaller head of two non-empty rests: the left one on equal heads, dropping the right one with `unique`.
 void step(Walk &walk, const Ordering &ordering, bool unique) {
-    const auto a = walk.left.head_unchecked();
-    const auto b = walk.right.head_unchecked();
+    const auto a = cell(walk.left)[0];
+    const auto b = cell(walk.right)[0];
     const auto order = ordering.compare(a, b);
     if (order > 0) {
         walk.result.push_back(b);
-        walk.right = walk.right.tail_unchecked();
+        walk.right = cell(walk.right)[1];
         return;
     }
     if (unique && order == 0) {
-        walk.right = walk.right.tail_unchecked();
+        walk.right = cell(walk.right)[1];
     }
     walk.result.push_back(a);
-    walk.left = walk.left.tail_unchecked();
+    walk.left = cell(walk.left)[1];
 }
 
 // `first` and `second` merged, walked as OTP's clauses walk them: an empty list gives the other one as it is, the
@@ -87,17 +106,17 @@ Term merged(ProcessContext &context, const Term &first, const Term &second, cons
     if (first.is_nil() || second.is_nil()) {
         return other_list(first.is_nil() ? second : first);
     }
-    Walk walk{{}, first, second};
-    while (walk.left.is_cons() && walk.right.is_cons()) {
+    Walk walk{{}, first.word(), second.word()};
+    while (is_cons(walk.left) && is_cons(walk.right)) {
         step(walk, ordering, unique);
     }
-    const bool left_ended = !walk.left.is_cons();
-    if (!(left_ended ? walk.left : walk.right).is_nil()) {
+    const bool left_ended = !is_cons(walk.left);
+    if ((left_ended ? walk.left : walk.right) != abi::v1::empty_list) {
         no_clause();
     }
-    const auto rest = appended(left_ended ? walk.right : walk.left);
-    walk.result.insert(walk.result.end(), rest.begin(), rest.end());
-    return need(TermFactory(context).list(walk.result));
+    // The merged elements onto the other list's rest, which is not copied (word-level merges).
+    const auto rest = proper_rest(left_ended ? walk.right : walk.left);
+    return need(TermFactory(context).list_of_words(walk.result, rest));
 }
 
 // A key position argument: a positive integer, else function_clause.

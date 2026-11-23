@@ -471,6 +471,18 @@ most gaps:
   `lists:merge`, took 7.9 s. Which call is slow was not found, and no OTP time was taken.
 - **Step:** isolate it (three kernels) and time them against OTP; then either fix the slow builtin
   here or close the step with the numbers.
+- **Isolated, Release baseline** (78000 elements): `lists:split(1000, L)` x 1000 10.6 ms against
+  OTP's 28.8 (ahead), `length(L)` x 1000 300 against 275 (1.09x), `lists:merge/2` of two 39000
+  halves x 20 58.3 against 17.5 (3.3x). The Debug 7.9 s was the probe itself (quadratic, on the
+  unoptimized runtime); only merge is behind.
+- **Profile of merge** (2026-11-23): `Term::kind` 22%, `TermAccess::object` 17%, `Term::from_word`,
+  `classify_immediate`: each element went through the checked `Term` API three times (walk,
+  compare, admission into the result) and the rest of the longer list was copied.
+- **Done, timing pending** (2026-11-23, the PC was busy): the merges walk cons cells as words,
+  order equal words and small integers without a `Term`, build the result with `list_of_words` and
+  share the other list's rest as its tail. Profile after: the merge loop 22%, the kernel's
+  `length/1` 18%, collection; no `Term` API. Gates green. **Open:** time `paths.list_merge` on an
+  idle PC and close the step with the number.
 
 ### OPT4.10 Compile time: runtime options out of the whole-batch compile key
 
