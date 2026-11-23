@@ -327,27 +327,32 @@ Added 2026-11-23 (user direction) from the VAL16 review of the long tests
 programs are linked with `build/bench`'s `clau -O2 -g --runtime-library build/prof/lib/Release/
 clause_runtime.lib`; the ones used are in `F:/CLAUSE/scratch/opt4/prof` and `.../interp`.
 
-**Release baseline** (2026-11-23, `benchmarks/bench_paths.erl`, `make-benchmark.bat --only
-bench_paths --no-lto`, pinned 0-15, median of 3, HEAD `8fb2774a`); the Debug ratios above overstate
-most gaps:
+**Release timings** (2026-11-23, `benchmarks/bench_paths.erl`, `make-benchmark.bat --only
+bench_paths --no-lto`, pinned 0-15, idle PC). "Before" is HEAD `8fb2774a` (median of 3), "after" is
+HEAD `b95c8c0f` (median of 5) with OTP timed in the same run. The Debug ratios of the steps
+overstate most gaps:
 
-| Kernel (`paths.`)       | OTP JIT ms | Clause O2 ms | Clause / OTP |
-| ----------------------- | ---------- | ------------ | ------------ |
-| `dictionary_tuple_keys` | 1.5        | 3166         | 2061x        |
-| `unicode_nfc` (nfd, nfkc, nfkd alike) | 7.9 | 115    | 14.6x        |
-| `unicode_category`      | 3.5        | 47.4         | 13.6x        |
-| `raise_catch`           | 50.7       | 568          | 11.2x        |
-| `ets_insert_ordered`    | 58.8       | 268          | 4.56x        |
-| `ets_tab2list`          | 30.3       | 126          | 4.17x        |
-| `unicode_property`      | 4.9        | 20.0         | 4.07x        |
-| `map_put_get_30`        | 15.9       | 54.6         | 3.44x        |
-| `list_merge`            | 17.5       | 58.3         | 3.33x        |
-| `map_update_with_8`     | 6.1        | 12.1         | 1.97x        |
-| `ets_interleaved`       | 408        | 739          | 1.81x        |
-| `ets_insert_set`        | 106        | 165          | 1.55x        |
-| `list_length`           | 275        | 300          | 1.09x        |
-| `map_update_with_30`    | 16.1       | 13.5         | 0.84x        |
-| `list_split`            | 28.8       | 10.6         | 0.37x        |
+| Kernel (`paths.`)       | OTP JIT ms | Clause before | Clause after | After / OTP |
+| ----------------------- | ---------- | ------------- | ------------ | ----------- |
+| `dictionary_tuple_keys` | 1.4        | 3166          | 1.6          | 1.10x       |
+| `unicode_nfc` (nfd, nfkc, nfkd alike) | 7.4 | 115      | 60.5         | 8.2-8.6x    |
+| `unicode_category`      | 3.4        | 47.4          | 18.9         | 5.59x       |
+| `raise_catch`           | 50.3       | 568           | 32.9         | 0.66x       |
+| `ets_insert_ordered`    | 56.9       | 268           | 186          | 3.27x       |
+| `ets_tab2list`          | 28.1       | 126           | 95.6         | 3.41x       |
+| `unicode_property`      | 4.7        | 20.0          | 19.2         | 4.07x       |
+| `map_put_get_30`        | 14.8       | 54.6          | 9.5          | 0.64x       |
+| `list_merge`            | 16.8       | 58.3          | 9.2          | 0.55x       |
+| `map_update_with_8`     | 5.6        | 12.1          | 11.7         | 2.07x       |
+| `ets_interleaved`       | 363        | 739           | 640          | 1.76x       |
+| `ets_insert_set`        | 96.2       | 165           | 151          | 1.57x       |
+| `list_length`           | 262        | 300           | 265          | 1.01x       |
+| `map_update_with_30`    | 15.4       | 13.5          | 13.6         | 0.88x       |
+| `list_split`            | 27.1       | 10.6          | 9.9          | 0.36x       |
+| `dictionary_atom_keys` (control) | 51.6 | 155         | 160          | 3.09x       |
+
+The control shows a gap of its own, not caused by the tier: `put`/`get` over four atom keys is 3.1x
+behind OTP (the builtin call and the linear scan under the index threshold; not profiled).
 
 ### OPT4.1 ETS: interleaved portions, inserts and `tab2list`
 
@@ -367,50 +372,24 @@ most gaps:
   `Term` API (`Term::kind`, `TermAccess::object`, `is_tuple`) at every tree comparison; `tab2list`
   the graph copier per object (`trusted_cell` 22%, reservations); `set` insert the detached copy
   of each object (heap allocation and release about 30%) and bucket growth.
-- **Done, timing pending** (2026-11-23, the PC was busy): `key_of` reads the key from the tuple
-  cell; `copy_out` returns immediates as they are and rebuilds tuples of immediates from their
-  words (every ETS read, not only `tab2list`). Profiles after: ordered insert is the `std::set`
-  itself (`TreeIndex::insert` 21%, `key_of` 9%), `tab2list` reads the stored objects (`copy_out`
-  24%). Gates green. **Open:** time the `paths.ets_*` kernels on an idle PC; `set` insert (one
-  allocation per object, as OTP) and `interleaved()` were not changed.
+- **Done** (`6ec84eb5`): `key_of` reads the key from the tuple cell; `copy_out` returns immediates
+  as they are and rebuilds tuples of immediates from their words (every ETS read, not only
+  `tab2list`). Profiles after: ordered insert is the `std::set` itself (`TreeIndex::insert` 21%,
+  `key_of` 9%), `tab2list` reads the stored objects (`copy_out` 24%).
+- **Timed** (idle PC, 100000 objects): `ordered_set` insert 268 to 186 ms (OTP 56.9, 3.3x),
+  `tab2list` 126 to 95.6 (OTP 28.1, 3.4x), `interleaved()` 739 to 640 (OTP 363, 1.8x), `set`
+  insert 165 to 151 (OTP 96.2, 1.6x).
+- **Open:** all four are still behind. Next by profile: the ordered index is a `std::set` of
+  objects with a node allocation and a structural key comparison per level; `tab2list` copies each
+  stored object out one at a time; `set` insert allocates a detached copy per object.
 
-### OPT4.2 Small-map updates through variable atom keys
+### OPT4.2 remainder: `maps:update_with` on a small map
 
-- **Measured** (78000 updates of a map counting by key):
-
-  | Keys | Expression                       | Clause    | OTP   |
-  | ---- | -------------------------------- | --------- | ----- |
-  | 30   | `maps:update_with`               | 1.4-1.7 s | 12 ms |
-  | 30   | `M#{K => maps:get(K, M, 0) + 1}` | 3.2 s     | 11 ms |
-  | 8    | `maps:update_with`               | 213 ms    | 3 ms  |
-
-- From 8 to 30 keys the time per update grows about 7x, so the cost is more than linear in the map
-  size, though 30 keys is still the flat layout (up to 32).
-- **Where:** `library/stdlib/maps.erl` (`update_with/3,4`), `runtime/src/builtins/maps.cpp`, the
-  small-map update and lookup services.
-- **Suspects (unconfirmed):** the key scan compares atoms by spelling through the comparison service
-  (the OPT3.14 remainder: an order rank per atom); the variable key takes no inline cache (the
-  OPT1.6 remainder). `dataproc.map_update` (literal keys) is 0.53x of OTP, so literal keys are not
-  affected.
-- **Related:** OPT1.6 and OPT3.14 remainders; do this step with them if the profile agrees.
-- **Release baseline** (78000 updates): `Map#{K => maps:get(K, Map, 0) + 1}` with 30 keys 54.6 ms
-  against OTP's 15.9 (3.4x), `maps:update_with` with 8 keys 12.1 against 6.1 (2.0x), with 30 keys
-  13.5 against 16.1 (ahead). The Debug table above overstated the gap 30 to 80 times.
-- **Profile** (2026-11-23, `build/prof`, the 30-key `put_get`): 33% `Term::kind`, then
-  `structural_order`, `atom_table::find`, `memcmp`, `Term::atom_spelling`: the binary search of
-  the flat map orders atom keys by spelling through `Term`s (the first suspect; no inline cache was
-  involved).
-- **Done, timing pending** (2026-11-23, the PC was busy):
-  - an immediate key (atom, small integer) is found in a flat map by scanning the key words
-    (`find_word`), and a present one is placed for an update the same way (`word_position`);
-  - `TermProbe::order` orders two atoms by `atom_order` with no `Term`;
-  - `Term::kind` reads a boxed term's kind from its header through a table instead of decoding the
-    whole cell (`KIND_OF_HEADER`): every type test of the runtime goes through it, and it was
-    17-33% of the map, merge and unicode profiles.
-  - Profile after: the generated loop 15%, then `TermAccess::object`, `Term::from_word` and the
-    builtin call of `maps:get/3`; no ordering left. Gates green.
-- **Open:** time `paths.map_*` on an idle PC. `maps:update_with` with 8 keys is the generated
-  `update_with` loop and the fun call (32% + apply), not the map.
+- The map part is done (`b3bb6d9d`, see `20-finished.md`): the 30-key kernels are ahead of OTP.
+- **Left:** `maps:update_with/3` with 8 keys, 78000 updates: 11.7 ms against OTP's 5.6 (2.07x),
+  unchanged by the step. The profile is the generated `update_with` loop and the fun call (32% +
+  apply), not the map.
+- **Where:** `library/stdlib/maps.erl` (`update_with/3,4`), the fun apply path.
 
 ### OPT4.3 remainder: `mnesia_remote_dirty` with an OTP node
 
@@ -420,26 +399,6 @@ most gaps:
   case whose `show/2` prints the milliseconds since the last one); a whole-second figure there would
   be another wait, not work.
 - **Gate:** the `mnesia` label's golden cases (`.state/scripts/ctest_label.cmd mnesia`).
-
-### OPT4.4 Raise and catch
-
-- **Measured:** 250000 x `try error(odd) catch error:odd -> 1 end` took 1.1 s (4.4 us a raise); OTP
-  ran the whole 500000-step loop holding them in 13 ms (85x or more). A `try` that does not raise
-  costs about nothing.
-- **Where:** the raise service and handler transfer in `runtime/src/` (stack trace capture), the
-  `try` lowering in `compiler/src/codegen/`.
-- **Suspect (unconfirmed):** the stack trace is built as a term at each raise even when no handler
-  binds it; OTP keeps the raw trace and builds the term on demand.
-- **Keep:** stack traces, `erlang:raise/3`, `catch` values and error reports exactly as today.
-- **Release baseline:** 568 ms against OTP's 50.7 (11.2x), 757 ns a raise. Profile (2026-11-23,
-  `build/prof`): the stack term built at every catch (heap reservations, `Term::from_word`,
-  `frame_term`, `CodeServer::atom_word`) is most of it.
-- **Done, timing pending** (2026-11-23, the PC was busy): lazy stack traces. A try whose catch
-  clauses name no stack variable takes the exception with `CLAUSE_caught_v1` (no stack term, the
-  frames kept in the context) and re-raises with `CLAUSE_rethrow_v1`; class atoms come from cached
-  literals. Gates green. **Open:** time `paths.raise_catch` on an idle PC and record it; then look
-  at what is left per raise (`CallFailure` and `StackTrace` are about 600 bytes, zeroed and copied
-  three times in `CLAUSE_raise_v2` and `GeneratedCallState::fail`).
 
 ### OPT4.6 Unicode normalization and property lookups
 
@@ -453,12 +412,15 @@ most gaps:
   C++ builtins). `category/1`: 26% `AtomStorage::intern_spelling` + 16% `memcmp` + 12% ntdll
   (locks), interning the two category atoms by spelling on each call. Normal forms: 32% ntdll, the
   heap allocations of about ten small vectors per cluster.
-- **Done, timing pending** (2026-11-23, the PC was busy): category tuples from cached literal atoms
-  (`CATEGORY_ATOMS`), clusters, decompositions and term lists in inline small buffers, an insertion
-  sort for canonical order. Profiles after: no ntdll and no interning; what is left is the `Term`
-  API (`Term::kind` 11%, heap reservations). Gates green. **Open:** time the `paths.unicode_*`
-  kernels on an idle PC and record them; if still far behind, the next cost is the per-call `Term`
-  walk (`gc_term` builds a cons per cluster) and `is_whitespace`/`is_id_start` (not profiled yet).
+- **Done** (`ce7e1f86`): category tuples from cached literal atoms (`CATEGORY_ATOMS`), clusters,
+  decompositions and term lists in inline small buffers, an insertion sort for canonical order.
+  Profiles after: no ntdll and no interning; what is left is the `Term` API (`Term::kind` 11%, heap
+  reservations).
+- **Timed** (idle PC, 78000 calls): normal forms 109-116 to 60-64 ms (OTP 7.1-7.8, 8.2-8.6x),
+  `category` 47.4 to 18.9 (OTP 3.4, 5.6x), properties 20.0 to 19.2 (OTP 4.7, 4.1x, not touched).
+- **Open:** still far behind. Next: the per-call `Term` walk (`gc_term` builds a cons per
+  cluster), a fast path for input that is already normalized (ASCII and quick-check `yes` code
+  points need no decomposition), and `is_whitespace`/`is_id_start` (not profiled yet).
 
 ### OPT4.7 Interpreted calls (`clause_interp`)
 
@@ -468,38 +430,23 @@ most gaps:
 - **Where:** `library/stdlib/clause_interp.erl`, `runtime/src/builtins/interpreted.cpp`.
 - **Open:** the cost per call split between the `error_handler` route into the module, the frames
   kept in the process dictionary (`'$clause_interp_stack'`) and the evaluation itself.
-- **Release** (2026-11-23, busy PC, coarse): `deep(300000)` 2.59 s, 8.6 us an interpreted call
-  (the Debug figure was 65-80).
-- **Profile** (`build/prof`): flat, but 14% C++ exception unwinding in ntdll: `clause_erl_eval`'s
-  matcher throws `NoMatch` for every clause that does not match (`count(0, Acc)` on each call);
-  the bindings orddict orders variable names through `structural_order` (about 8%).
-- **Done, timing pending** (the three builds run back to back: 2.59, 2.08, 1.87 s):
+- **Profile before** (`build/prof`): flat, but 14% C++ exception unwinding in ntdll:
+  `clause_erl_eval`'s matcher throws `NoMatch` for every clause that does not match (`count(0,
+  Acc)` on each call); the bindings orddict orders variable names through `structural_order`
+  (about 8%).
+- **Done** (`a51cfbd9`):
   - `Glancer` looks at a pattern's simple nodes (literals, `[]`, conses, tuples, new variables) in
     the matcher's order and answers `nomatch` without a throw; anything else goes to the matcher;
   - `structural_order` orders two atoms by `atom_order` before its walk (every caller: orddicts,
     `lists`, ETS keys).
-- **Open:** OTP's `erl_eval` time on the same forms (not measured yet); what is left is spread over
-  `erl_eval`'s own steps (`Term::kind` 13%, the `seq` loop 7%, heap allocation 6%, tuple builds),
-  with no single cost above that.
-
-### OPT4.8 List probe: not isolated
-
-- **Measured:** over a 78000-element list, `lists:split(1000, L)` and `length(L)` each step, then
-  `lists:merge`, took 7.9 s. Which call is slow was not found, and no OTP time was taken.
-- **Step:** isolate it (three kernels) and time them against OTP; then either fix the slow builtin
-  here or close the step with the numbers.
-- **Isolated, Release baseline** (78000 elements): `lists:split(1000, L)` x 1000 10.6 ms against
-  OTP's 28.8 (ahead), `length(L)` x 1000 300 against 275 (1.09x), `lists:merge/2` of two 39000
-  halves x 20 58.3 against 17.5 (3.3x). The Debug 7.9 s was the probe itself (quadratic, on the
-  unoptimized runtime); only merge is behind.
-- **Profile of merge** (2026-11-23): `Term::kind` 22%, `TermAccess::object` 17%, `Term::from_word`,
-  `classify_immediate`: each element went through the checked `Term` API three times (walk,
-  compare, admission into the result) and the rest of the longer list was copied.
-- **Done, timing pending** (2026-11-23, the PC was busy): the merges walk cons cells as words,
-  order equal words and small integers without a `Term`, build the result with `list_of_words` and
-  share the other list's rest as its tail. Profile after: the merge loop 22%, the kernel's
-  `length/1` 18%, collection; no `Term` API. Gates green. **Open:** time `paths.list_merge` on an
-  idle PC and close the step with the number.
+- **Timed** (idle PC, Release, `interp_a:deep(300000)`): 2.42 to 1.78 s, 5.9 us an interpreted
+  call. OTP's `erl_eval` on the same forms with a local function handler
+  (`F:/CLAUSE/scratch/opt4/interp/otp_eval.escript`): 0.23 s, 0.77 us a call. Clause is 7.7x
+  behind.
+- **Open:** what is left is spread over `erl_eval`'s own steps (`Term::kind` 13% before its table,
+  the `seq` loop 7%, heap allocation 6%, tuple builds) and the route into the module; profile
+  again at HEAD and split the call cost (`error_handler` route, `'$clause_interp_stack'` frames,
+  evaluation) before the next change.
 
 ## Invariants of finished tier OPT0 steps
 
@@ -714,15 +661,14 @@ Then the steps with no 69A kernel:
 - OPT1.7 and OPT1.9 remainders
 - OPT2.x
 
-Tier OPT4 (state 2026-11-23; OPT4.3, OPT4.5, OPT4.9 and OPT4.10 are done, see `20-finished.md`):
+Tier OPT4 (timed on the idle PC 2026-11-23; OPT4.2 to OPT4.5 and OPT4.8 to OPT4.10 are done, see
+`20-finished.md`), by remaining ratio:
 
-- **First, on an idle PC:** `make-benchmark.bat --only bench_paths --no-lto --repeat 5` against the
-  Release baseline table of the tier, then close or continue each of OPT4.1, OPT4.2, OPT4.4, OPT4.6
-  and OPT4.8 with its numbers (their changes are committed, gates green, timing not taken because
-  the PC was busy), and OPT4.7 with `deep(300000)` against OTP's `erl_eval`.
-- Then by what is left: OPT4.4 (raise: `CallFailure` copies), OPT4.6 (the `Term` walk per cluster),
-  OPT4.7 (flat `erl_eval` cost), OPT4.1 (`set` insert, `interleaved()`), OPT4.3 remainder.
-- A full gate closes the tier (the steps ran the fast gate; OPT4.3 the `mnesia` label).
+- OPT4.6 (unicode normal forms 8.2-8.6x, category 5.6x, properties 4.1x)
+- OPT4.7 (interpreted calls 7.7x of OTP's `erl_eval`)
+- OPT4.1 (ETS: `ordered_set` insert 3.3x, `tab2list` 3.4x, `interleaved()` 1.8x, `set` insert 1.6x)
+- the four-atom-key process dictionary (3.1x, the control of OPT4.5; no step yet)
+- OPT4.2 remainder (`maps:update_with` with 8 keys 2.07x), OPT4.3 remainder
 
 **Gate for every item:**
 

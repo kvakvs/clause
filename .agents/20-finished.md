@@ -263,4 +263,15 @@ the previous step unless noted; the luerl euler run went from 21 s (O2, before p
 - **OPT4.10** runtime option words out of the whole-batch compile key: the key keeps the node rule and the
   carriers, the outcome keeps the startup object's recipe (`StartupRequest` with the module names) and a replay
   with other words builds that object alone (`codegen::startup_output`); a second build differing in an option
-  word 11.8 to 1.8 s (one module over the kernel, `-O0`)
+  word 11.8 to 1.8 s (one module over the kernel, `-O0`) — `c64f5ca2`
+- **OPT4.4** lazy stack traces: a `try` whose clauses name no stack variable takes the exception with
+  `CLAUSE_caught_v1` (frames kept in the context, no stack term) and re-raises with `CLAUSE_rethrow_v1`;
+  250000 raises 568 to 32.9 ms (OTP 50.3, from 11.2x behind to 0.66x) — `50870d20`
+- **OPT4.2** flat maps find immediate keys by word scan, atoms order by `atom_order`, `Term::kind` reads a header
+  table; 30-key `M#{K => maps:get(K, M, 0) + 1}` 54.6 to 9.5 ms (OTP 14.8, from 3.4x behind to 0.64x),
+  `maps:update_with` 30 keys 0.88x; the 8-key `update_with` stays in the plan (2.07x) — `b3bb6d9d`
+- **OPT4.8** the list probe isolated: `lists:split` 0.36x and `length` 1.01x of OTP with no change; `lists:merge`
+  walks words and shares the tail, 58.3 to 9.2 ms (OTP 16.8, from 3.3x behind to 0.55x) — `31629042`
+- **OPT4.1, OPT4.6, OPT4.7** first changes in, steps still open in the plan: ETS `ordered_set` insert 268 to
+  186 ms and `tab2list` 126 to 95.6 (`6ec84eb5`); unicode normal forms 115 to 60 ms and `category` 47.4 to 18.9
+  (`ce7e1f86`); interpreted calls 2.42 to 1.78 s for `deep(300000)` (`a51cfbd9`)
