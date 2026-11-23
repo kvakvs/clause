@@ -45,6 +45,9 @@ using Raise = Function<"CLAUSE_raise_v2", UInt8, Context, Reason, Size>;
 using Catch = Function<"CLAUSE_catch_v1", UInt8, Context, Slot>;
 using Exception = Function<"CLAUSE_exception_v2", UInt8, Context, Slot, Slot, Slot>;
 using Reraise = Function<"CLAUSE_reraise_v2", UInt8, Context, Size, Size, Size>;
+// The exception services of a try that binds no stack trace (lazy stack traces).
+using Caught = Function<"CLAUSE_caught_v1", UInt8, Context, Slot, Slot, Slot>;
+using Rethrow = Function<"CLAUSE_rethrow_v1", UInt8, Context, Size, Size, Size>;
 using Error = Function<"CLAUSE_error_v1", UInt8, Context, Size, Size>;
 // Function values (abi/funs.hpp): build a fun, and check a called one, returning the FrameDescriptor to enter.
 using MakeFun = Function<"CLAUSE_make_fun_v1", UInt8, Context, Descriptor, Words, Size, Slot>;

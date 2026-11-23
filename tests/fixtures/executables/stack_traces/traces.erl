@@ -80,7 +80,16 @@ main(["rethrow"]) ->
         end
     ),
     show(same(error)),
-    show(same(throw));
+    show(same(throw)),
+    show(trace(guarded)),
+    show(trace(inner)),
+    show(
+        try
+            {w, rethrow(arguments)}
+        catch
+            error:RA:SA -> {RA, top_frame(SA)}
+        end
+    );
 main(["raise"]) ->
     show(
         try
@@ -221,6 +230,35 @@ rethrow(raise) ->
         {w, level1(error)}
     catch
         error:R:S -> erlang:raise(exit, {again, R}, S)
+    end;
+%% No clause matches after its guard ran, and the guard built terms meanwhile.
+rethrow(guarded) ->
+    try
+        {w, level1(error)}
+    catch
+        error:R when length(R) > 1 -> R;
+        error:{T, _} when is_integer(T), tuple_size({T, T}) =:= 3 -> T
+    end;
+%% A handler that matched catches another exception before the outer clauses give up on the first.
+rethrow(inner) ->
+    try
+        {w, level1(exit)}
+    catch
+        exit:R when R =:= never -> never;
+        error:_ -> never
+    after
+        try
+            level1(throw)
+        catch
+            throw:_ -> show(inner_caught)
+        end
+    end;
+%% An unmatched exception keeps the arguments of erlang:error/2 in its top frame.
+rethrow(arguments) ->
+    try
+        {w, arguments(list, [c])}
+    catch
+        throw:never -> never
     end;
 rethrow(Kind) ->
     Kind.

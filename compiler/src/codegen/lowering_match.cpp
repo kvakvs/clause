@@ -438,18 +438,21 @@ void raise_reason(ExpressionLowering &state, abi::v1::ErrorReason reason, llvm::
 }
 
 namespace {
-// Declare CLAUSE_reraise_v2, shared by unmatched try handlers and erlang:raise/3.
-llvm::FunctionCallee reraise_service(ExpressionLowering &state) {
+// Declare CLAUSE_reraise_v2, shared by unmatched try handlers and erlang:raise/3, or CLAUSE_rethrow_v1 for an
+// exception taken with its stack trace unbuilt (lazy stack traces).
+llvm::FunctionCallee reraise_service(ExpressionLowering &state, const bool lazy_stack = false) {
     auto &output = *state.entry.getParent();
+    const auto &triple = output.getTargetTriple();
     return output.getOrInsertFunction(
-        services::symbol<services::Reraise>(output.getTargetTriple()),
+        lazy_stack ? services::symbol<services::Rethrow>(triple) : services::symbol<services::Reraise>(triple),
         llvm::FunctionType::get(state.builder.getInt8Ty(),
                                 {state.builder.getPtrTy(), state.word, state.word, state.word}, false));
 }
 } // namespace
 
-void reraise(ExpressionLowering &state, const Exception &exception) {
-    state.builder.CreateCall(reraise_service(state), {state.entry.getArg(0), exception[0], exception[1], exception[2]});
+void reraise(ExpressionLowering &state, const Exception &exception, const bool lazy_stack) {
+    state.builder.CreateCall(reraise_service(state, lazy_stack),
+                             {state.entry.getArg(0), exception[0], exception[1], exception[2]});
     unwind(state);
 }
 

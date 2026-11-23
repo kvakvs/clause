@@ -396,6 +396,15 @@ most gaps:
 - **Suspect (unconfirmed):** the stack trace is built as a term at each raise even when no handler
   binds it; OTP keeps the raw trace and builds the term on demand.
 - **Keep:** stack traces, `erlang:raise/3`, `catch` values and error reports exactly as today.
+- **Release baseline:** 568 ms against OTP's 50.7 (11.2x), 757 ns a raise. Profile (2026-11-23,
+  `build/prof`): the stack term built at every catch (heap reservations, `Term::from_word`,
+  `frame_term`, `CodeServer::atom_word`) is most of it.
+- **Done, timing pending** (2026-11-23, the PC was busy): lazy stack traces. A try whose catch
+  clauses name no stack variable takes the exception with `CLAUSE_caught_v1` (no stack term, the
+  frames kept in the context) and re-raises with `CLAUSE_rethrow_v1`; class atoms come from cached
+  literals. Gates green. **Open:** time `paths.raise_catch` on an idle PC and record it; then look
+  at what is left per raise (`CallFailure` and `StackTrace` are about 600 bytes, zeroed and copied
+  three times in `CLAUSE_raise_v2` and `GeneratedCallState::fail`).
 
 ### OPT4.6 Unicode normalization and property lookups
 

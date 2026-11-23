@@ -128,17 +128,40 @@ TermResult<Term> catch_value(ProcessContext &context, const CallFailure &failure
     return factory.tuple(std::array{*tag, *reason});
 }
 
-// Build the class atom, reason and stack trace handed to a try ... catch handler.
-TermResult<std::array<Term, 3>> class_reason_stack(ProcessContext &context, const CallFailure &failure) {
-    const auto name = TermFactory(context).atom(exception_class(failure));
-    const auto reason = exception_reason_term(context, failure);
-    const auto stack = stack_term(context, failure);
+// The class atom of an exception, from the cached literal atoms.
+TermResult<Term> class_atom(ProcessContext &context, const CallFailure &failure) {
+    TermFactory factory(context);
+    if (failure.reason == ErrorReason::raised_exit) {
+        return factory.atom("exit"_atom);
+    }
+    return failure.reason == ErrorReason::raised_throw ? factory.atom("throw"_atom) : factory.atom("error"_atom);
+}
+
+// The three terms of a caught exception, or the first error among them.
+TermResult<std::array<Term, 3>> caught_terms(const TermResult<Term> &name, const TermResult<Term> &reason,
+                                             const TermResult<Term> &stack) {
     for (const auto *part : {&name, &reason, &stack}) {
         if (!*part) {
             return std::unexpected(part->error());
         }
     }
     return std::array{*name, *reason, *stack};
+}
+
+// Build the class atom, reason and stack trace handed to a try ... catch handler.
+TermResult<std::array<Term, 3>> class_reason_stack(ProcessContext &context, const CallFailure &failure) {
+    return caught_terms(class_atom(context, failure), exception_reason_term(context, failure),
+                        stack_term(context, failure));
+}
+
+// Whether an exception's stack trace is its captured frames alone, which can wait for a rethrow as they are.
+bool frames_only(const CallFailure &failure) { return !failure.stack && !failure.arguments && !failure.missing; }
+
+// The class atom and reason of an exception whose frames stay in the context: the atom undefined stands for the
+// stack trace no clause reads (lazy stack traces).
+TermResult<std::array<Term, 3>> class_reason_unbound(ProcessContext &context, const CallFailure &failure) {
+    return caught_terms(class_atom(context, failure), exception_reason_term(context, failure),
+                        Term::from_word(abi::v1::undefined_atom, context));
 }
 
 // Contain allocation and other native exceptions while building terms from a pending exception.
@@ -155,7 +178,8 @@ auto guarded(Build build, ProcessContext &context, const CallFailure &failure) n
 }
 
 // Take a pending Erlang exception as terms and clear the channel; halts and infrastructure failures stay pending.
-template <typename Build, typename Store> Status take_exception(ProcessContext &context, Build build, Store store) {
+template <typename Build, typename Store>
+Status take_exception(ProcessContext &context, Build build, Store store, const bool keep_trace = false) {
     auto &state = context.generated_calls();
     const auto &failure = state.failure();
     if (!state.active() || !failure) {
@@ -165,7 +189,11 @@ template <typename Build, typename Store> Status take_exception(ProcessContext &
         return Status::stopped;
     }
     const auto value = guarded(build, context, *failure);
-    state.clear();
+    if (keep_trace) {
+        state.clear_keeping_trace();
+    } else {
+        state.clear();
+    }
     if (!value) {
         // The exception cannot be turned into terms, so the invocation stops with the infrastructure status.
         state.fail_service(term_status(value.error()));
@@ -211,6 +239,36 @@ Status reraise(ProcessContext &context, const Word exception_class, const Word r
         return term_status(recorded.error());
     }
     state.fail({.code = CallError::erlang_exception, .reason = raised, .value = *value, .stack = *recorded});
+    return Status::ok;
+}
+
+// Take the pending exception for catch clauses that bind no stack trace: its frames stay in the context unless it
+// carries a stack term or frame arguments (lazy stack traces).
+Status take_caught(ProcessContext &context, const std::array<Word *, 3> &outputs) {
+    const auto &failure = context.generated_calls().failure();
+    const bool lazy = failure && frames_only(*failure);
+    const auto store = [&outputs](const std::array<Term, 3> &value) {
+        for (std::size_t index = 0; index < value.size(); ++index) {
+            *outputs.at(index) = value.at(index).word();
+        }
+    };
+    return take_exception(context, lazy ? class_reason_unbound : class_reason_stack, store, lazy);
+}
+
+// Record again the exception take_caught gave when no clause matched; a stack term goes the way of raise/3.
+Status rethrow(ProcessContext &context, const Word exception_class, const Word reason, const Word stack) {
+    if (stack != abi::v1::undefined_atom) {
+        return reraise(context, exception_class, reason, stack);
+    }
+    auto &state = context.generated_calls();
+    const auto name = Term::from_word(exception_class, context);
+    const auto value = Term::from_word(reason, context);
+    const auto raised = name ? raised_reason(*name) : std::nullopt;
+    if (!state.active() || !raised || !value) {
+        state.fail_service(Status::invalid_argument);
+        return Status::invalid_argument;
+    }
+    state.rethrow({.code = CallError::erlang_exception, .reason = raised, .value = *value});
     return Status::ok;
 }
 
@@ -329,6 +387,34 @@ std::uint8_t CLAUSE_exception_v2(void *context, clause::abi::v1::TermWord *excep
     };
     return static_cast<std::uint8_t>(
         detail::take_exception(*static_cast<ProcessContext *>(context), detail::class_reason_stack, store));
+}
+
+std::uint8_t CLAUSE_caught_v1(void *context, clause::abi::v1::TermWord *exception_class,
+                              clause::abi::v1::TermWord *reason, clause::abi::v1::TermWord *stack) noexcept {
+    using namespace clause::runtime;
+    if (!context || !exception_class || !reason || !stack) {
+        return static_cast<std::uint8_t>(clause::abi::v1::Status::invalid_argument);
+    }
+    return static_cast<std::uint8_t>(
+        detail::take_caught(*static_cast<ProcessContext *>(context), {exception_class, reason, stack}));
+}
+
+std::uint8_t CLAUSE_rethrow_v1(void *context, const clause::abi::v1::TermWord exception_class,
+                               const clause::abi::v1::TermWord reason, const clause::abi::v1::TermWord stack) noexcept {
+    using clause::abi::v1::Status;
+    if (!context) {
+        return static_cast<std::uint8_t>(Status::invalid_argument);
+    }
+    auto &owner = *static_cast<clause::runtime::ProcessContext *>(context);
+    try {
+        return static_cast<std::uint8_t>(clause::runtime::detail::rethrow(owner, exception_class, reason, stack));
+    } catch (const std::bad_alloc &) {
+        owner.generated_calls().fail_service(Status::out_of_memory);
+        return static_cast<std::uint8_t>(Status::out_of_memory);
+    } catch (...) {
+        owner.generated_calls().fail_service(Status::internal_error);
+        return static_cast<std::uint8_t>(Status::internal_error);
+    }
 }
 
 std::uint8_t CLAUSE_reraise_v2(void *context, const clause::abi::v1::TermWord exception_class,

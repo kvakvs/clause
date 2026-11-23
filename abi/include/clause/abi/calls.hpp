@@ -55,6 +55,15 @@ std::uint8_t CLAUSE_catch_v1(void *context, clause::abi::v1::TermWord *output) n
 // the channel; halts and infrastructure failures stay pending and return a nonzero status.
 std::uint8_t CLAUSE_exception_v2(void *context, clause::abi::v1::TermWord *exception_class,
                                  clause::abi::v1::TermWord *reason, clause::abi::v1::TermWord *stack) noexcept;
+// CLAUSE_exception_v2 for a try whose catch clauses bind no stack trace (lazy stack traces): `stack` gets the
+// trace term only when the exception carries one or frame arguments; otherwise it gets the atom undefined and the
+// captured frames wait in the context, where only CLAUSE_rethrow_v1 reads them.
+std::uint8_t CLAUSE_caught_v1(void *context, clause::abi::v1::TermWord *exception_class,
+                              clause::abi::v1::TermWord *reason, clause::abi::v1::TermWord *stack) noexcept;
+// Raise the exception CLAUSE_caught_v1 took again when no catch clause matched: with the kept frames when `stack`
+// is the atom undefined, with the stack term otherwise. Guards alone may run between the two calls.
+std::uint8_t CLAUSE_rethrow_v1(void *context, clause::abi::v1::TermWord exception_class,
+                               clause::abi::v1::TermWord reason, clause::abi::v1::TermWord stack) noexcept;
 // Raise Class:Reason with a given stack trace (erlang:raise/3, or a try with no matching catch clause). An invalid
 // class or malformed stack records nothing and returns a nonzero status: raise/3 then evaluates to badarg.
 std::uint8_t CLAUSE_reraise_v2(void *context, clause::abi::v1::TermWord exception_class,

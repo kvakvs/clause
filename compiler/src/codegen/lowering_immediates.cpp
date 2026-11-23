@@ -115,16 +115,17 @@ llvm::Value *lower_catch(ExpressionLowering &state) {
     return builder.CreateAlignedLoad(state.word, slot, llvm::Align(state.word->getBitWidth() / 8), "catch.value");
 }
 
-Exception lower_exception(ExpressionLowering &state) {
+Exception lower_exception(ExpressionLowering &state, const bool lazy_stack) {
     auto &builder = state.builder;
     auto &output = *state.entry.getParent();
     auto *class_slot = root_slot(state);
     auto *reason_slot = root_slot(state);
     auto *stack_slot = root_slot(state);
     auto *ptr = builder.getPtrTy();
-    auto service =
-        output.getOrInsertFunction(services::symbol<services::Exception>(output.getTargetTriple()),
-                                   llvm::FunctionType::get(builder.getInt8Ty(), {ptr, ptr, ptr, ptr}, false));
+    const auto &triple = output.getTargetTriple();
+    auto service = output.getOrInsertFunction(
+        lazy_stack ? services::symbol<services::Caught>(triple) : services::symbol<services::Exception>(triple),
+        llvm::FunctionType::get(builder.getInt8Ty(), {ptr, ptr, ptr, ptr}, false));
     builder.CreateCall(service, {state.entry.getArg(0), class_slot, reason_slot, stack_slot}, "exception.outcome");
     // A caught exception clears the channel; anything else is still pending and leaves through this check.
     propagate_failure(state);

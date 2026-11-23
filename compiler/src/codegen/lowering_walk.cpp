@@ -2,6 +2,7 @@
 #include "../semantic/records.hpp"
 #include "lowering_state.hpp"
 #include "source_locations.hpp"
+#include <algorithm>
 #include <array>
 #include <clause/abi/calls.hpp>
 #include <llvm/Transforms/Utils/SSAUpdater.h>
@@ -62,6 +63,8 @@ struct CaseJoin {
     std::vector<CaseIncoming> incoming = {};
     // A try's catch clauses match the caught class atom and reason.
     Exception exception = {};
+    // No catch clause binds the stack trace, so the exception was taken without building it (lazy stack traces).
+    bool lazy_stack = false;
     // A receive's loop head: a message no clause matches is skipped and the scan continues there.
     llvm::BasicBlock *loop = nullptr;
     // A receive's expired timeout: its after body starts here.
@@ -409,8 +412,17 @@ struct Walk {
         }
         state.builder.SetInsertPoint(scope.handler);
         locate_source(state.builder, *state.module.syntax, expression.source);
-        join.exception = lower_exception(state);
+        join.lazy_stack = !binds_stack(expression);
+        join.exception = lower_exception(state, join.lazy_stack);
         start_clause(id, semantic::first_handler(expression.value));
+    }
+
+    // Whether a catch clause of this try names a stack trace variable (lazy stack traces).
+    static bool binds_stack(const ast::Expression &expression) {
+        const auto *block = std::get_if<ast::TryExpression>(&expression.value);
+        return block && block->handlers && std::ranges::any_of(*block->handlers, [](const auto &handler) {
+                   return handler.stacktrace.has_value();
+               });
     }
 
     // Enter an expression: a catch or try opens its protected scope, a maybe its exit, every other node schedules
@@ -830,7 +842,7 @@ struct Walk {
             lower_receive(state, abi::v1::ReceiveOperation::skip, nullptr);
             state.builder.CreateBr(join.loop);
         } else if (last.handler) {
-            reraise(state, join.exception);
+            reraise(state, join.exception, join.lazy_stack);
         } else if (std::holds_alternative<ast::TryExpression>(expression.value)) {
             raise_reason(state, abi::v1::ErrorReason::try_clause, join.value);
         } else if (std::holds_alternative<ast::MaybeExpression>(expression.value)) {

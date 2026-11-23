@@ -121,6 +121,10 @@ int main() {
                                     "_Z19CLAUSE_exception_v2PvPmS0_S0_", "_Z19CLAUSE_exception_v2PvPjS0_S0_"});
         check<services::Reraise>({"?CLAUSE_reraise_v2@@YAEPEAX_K11@Z", "?CLAUSE_reraise_v2@@YAEPAXIII@Z",
                                   "_Z17CLAUSE_reraise_v2Pvmmm", "_Z17CLAUSE_reraise_v2Pvjjj"});
+        check<services::Caught>({"?CLAUSE_caught_v1@@YAEPEAXPEA_K11@Z", "?CLAUSE_caught_v1@@YAEPAXPAI11@Z",
+                                 "_Z16CLAUSE_caught_v1PvPmS0_S0_", "_Z16CLAUSE_caught_v1PvPjS0_S0_"});
+        check<services::Rethrow>({"?CLAUSE_rethrow_v1@@YAEPEAX_K11@Z", "?CLAUSE_rethrow_v1@@YAEPAXIII@Z",
+                                  "_Z17CLAUSE_rethrow_v1Pvmmm", "_Z17CLAUSE_rethrow_v1Pvjjj"});
         check<services::Error>({"?CLAUSE_error_v1@@YAEPEAX_K1@Z", "?CLAUSE_error_v1@@YAEPAXII@Z",
                                 "_Z15CLAUSE_error_v1Pvmm", "_Z15CLAUSE_error_v1Pvjj"});
         check<services::Enter>({"?CLAUSE_enter_v1@@YAPEAXPEAXPEBX@Z", "?CLAUSE_enter_v1@@YAPAXPAXPBX@Z",

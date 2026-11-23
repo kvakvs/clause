@@ -344,10 +344,11 @@ llvm::Value *lower_raise(ExpressionLowering &state, std::u32string_view name, ll
 llvm::Value *lower_catch(ExpressionLowering &state);
 // A caught exception's rooted class atom, reason and stack trace.
 using Exception = std::array<llvm::Value *, 3>;
-// Take the pending exception for try handlers; halts and runtime failures continue to the outer exit.
-Exception lower_exception(ExpressionLowering &state);
-// Raise a caught exception again, with its stack trace, when no catch clause matched.
-void reraise(ExpressionLowering &state, const Exception &exception);
+// Take the pending exception for try handlers; halts and runtime failures continue to the outer exit. With
+// `lazy_stack` no handler reads the stack trace, so the runtime keeps its frames unbuilt (lazy stack traces).
+Exception lower_exception(ExpressionLowering &state, bool lazy_stack = false);
+// Raise a caught exception again, with its stack trace, when no catch clause matched; `lazy_stack` as it was taken.
+void reraise(ExpressionLowering &state, const Exception &exception, bool lazy_stack = false);
 // Raise erlang:error/2,3 with the arguments shown in the top stack frame; the dead continuation yields [].
 llvm::Value *lower_error(ExpressionLowering &state, llvm::Value *reason, llvm::Value *arguments);
 // Raise erlang:raise/3; an invalid class or stack makes the call evaluate to badarg instead.

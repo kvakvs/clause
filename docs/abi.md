@@ -153,6 +153,19 @@ like the original. `of` clauses select on the body value and raise
 `{try_clause, Value}` (`ErrorReason::try_clause = 14`); exceptions inside `of`
 clauses and handlers go to the enclosing handler.
 
+A try none of whose catch clauses names a stack variable never reads the stack
+term, so its handler calls `CLAUSE_caught_v1` and re-raises with
+`CLAUSE_rethrow_v1` instead (same argument shapes; plan 20 step OPT4.4). For an
+exception whose trace is its captured frames alone, `CLAUSE_caught_v1` builds no
+stack term: the stack slot gets the atom `undefined` and the frames stay in the
+context, where `CLAUSE_rethrow_v1` given `undefined` records the exception again
+with them. Only patterns and guards run between the two calls, so no other
+exception can replace the kept frames. An exception that carries a stack term
+(`erlang:raise/3`), `erlang:error/2,3` arguments or an undefined function's
+frame is taken with its stack term as by `CLAUSE_exception_v2`, and
+`CLAUSE_rethrow_v1` then acts as `CLAUSE_reraise_v2`. The `after` handler of a
+try always uses `CLAUSE_exception_v2`: its body may catch other exceptions.
+
 `maybe` needs no service: each `?=` is an ordinary match whose mismatch edge
 leaves the body for the maybe's exit with the unmatched (already rooted) value.
 Without `else` that value is the result; otherwise `else` clauses select on it

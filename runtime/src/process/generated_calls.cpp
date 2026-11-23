@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <clause/runtime/process_context.hpp>
+#include <memory>
 
 namespace clause::runtime {
 namespace {
@@ -41,6 +43,29 @@ void GeneratedCallState::fail(const CallFailure &failure) noexcept {
         failure_ = failure;
         if (failure.code == CallError::erlang_exception && !failure.stack) {
             failure_->trace = stack_.trace();
+        }
+        stack_.trace_failure(*failure_);
+        sync();
+    }
+}
+
+void GeneratedCallState::clear_keeping_trace() {
+    if (!caught_) {
+        caught_ = std::make_unique<StackTrace>();
+    }
+    if (failure_) {
+        const auto &trace = failure_->trace;
+        caught_->depth = trace.depth;
+        std::copy_n(trace.frames.begin(), trace.depth, caught_->frames.begin());
+    }
+    clear();
+}
+
+void GeneratedCallState::rethrow(const CallFailure &failure) noexcept {
+    if (active_ && !failure_) {
+        failure_ = failure;
+        if (caught_) {
+            failure_->trace = *caught_;
         }
         stack_.trace_failure(*failure_);
         sync();

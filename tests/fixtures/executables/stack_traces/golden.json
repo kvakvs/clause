@@ -48,7 +48,7 @@
       ],
       "stderr": "^$",
       "exit_status": 0,
-      "stdout": "ok\n{error,boom,[{traces,level3,1},{traces,level2,1},{traces,level1,1},{traces,rethrow,1}]}\ncleanup\n{exit,stop,[{traces,level3,1},{traces,level2,1},{traces,level1,1},{traces,rethrow,1}]}\n{exit,{again,boom},[{traces,level3,1},{traces,level2,1},{traces,level1,1},{traces,rethrow,1}]}\n{error,boom,[{traces,level3,1},{traces,level2,1},{traces,level1,1},{traces,rethrow,1}]}\n{error,true}\n{throw,true}\n"
+      "stdout": "ok\n{error,boom,[{traces,level3,1},{traces,level2,1},{traces,level1,1},{traces,rethrow,1}]}\ncleanup\n{exit,stop,[{traces,level3,1},{traces,level2,1},{traces,level1,1},{traces,rethrow,1}]}\n{exit,{again,boom},[{traces,level3,1},{traces,level2,1},{traces,level1,1},{traces,rethrow,1}]}\n{error,boom,[{traces,level3,1},{traces,level2,1},{traces,level1,1},{traces,rethrow,1}]}\n{error,true}\n{throw,true}\n{error,boom,[{traces,level3,1},{traces,level2,1},{traces,level1,1},{traces,rethrow,1}]}\ninner_caught\n{exit,stop,[{traces,level3,1},{traces,level2,1},{traces,level1,1},{traces,rethrow,1}]}\n{why,{traces,arguments,[c]}}\n"
     },
     {
       "args": [
@@ -85,6 +85,6 @@
   },
   "inputs": {
     "tracer.erl": "2ab327e123b45249384b92abf13e06769b8c3ff8540e7dff5c421ab3f0092eaf",
-    "traces.erl": "f8ca25eadf99d1c4207f2da7658c4a03f18e7ff05a27340df756c7732123c63a"
+    "traces.erl": "6141ae720057f8893fe6e879bff8ca12da0191e7cad24f15e1edb3f999a25109"
   }
 }

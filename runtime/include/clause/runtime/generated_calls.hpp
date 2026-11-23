@@ -1,6 +1,7 @@
 #pragma once
 #include "callable.hpp"
 #include <clause/abi/frames.hpp>
+#include <memory>
 
 namespace clause::runtime {
 class ProcessStack;
@@ -37,6 +38,11 @@ class GeneratedCallState final {
         failure_.reset();
         sync();
     }
+
+    // Drop a caught Erlang exception but keep its frames for rethrow() (lazy stack traces).
+    void clear_keeping_trace();
+    // Record an exception caught by clear_keeping_trace() again, with the frames kept then instead of the live ones.
+    void rethrow(const CallFailure &failure) noexcept;
 
     // Borrow until the outer invocation ends; the payload Term is a process root (BEAM fvalue).
     const std::optional<CallFailure> &failure() const noexcept;
@@ -77,6 +83,8 @@ class GeneratedCallState final {
     bool safe_point_ = false;
     // First failure wins, including its Erlang payload or exact infrastructure status.
     std::optional<CallFailure> failure_;
+    // The frames of the exception last caught without a stack term (lazy stack traces); none until the first one.
+    std::unique_ptr<StackTrace> caught_;
 };
 
 // Pair every host entry with cleanup, including native exceptions and nested builtin dispatch.
