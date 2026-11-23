@@ -405,17 +405,14 @@ most gaps:
 - **Open:** time `paths.map_*` on an idle PC. `maps:update_with` with 8 keys is the generated
   `update_with` loop and the fun call (32% + apply), not the map.
 
-### OPT4.3 `mnesia:add_table_copy` with active checkpoints
+### OPT4.3 remainder: `mnesia_remote_dirty` with an OTP node
 
-- **Measured:** about 7.8 s on a Clause node against 30 ms on OTP (`mnesia_remote_checkpoints`; the
-  case takes 8-20 s against OTP's 2 s by run kind). Also `mnesia_remote_dirty` with OTP as node a
-  and Clause as node b: 2.1 s against 0.8 s.
-- **Where:** `library/mnesia/` (checkpoints, the table loader and copier); the cause may be in the
-  runtime (messages, ETS, distribution) instead.
-- **Open:** whether the time is work or waiting (a time-out or a poll interval would explain a
-  whole-second figure). Time the phases first.
-- **Not this step:** the same case's deactivation-order flake is a correctness race, not slowness.
-- **Gate:** the `mnesia` label's golden cases (`ctest -L mnesia`) instead of 69A.
+- **Measured** (Debug, 2026-11-22, not looked at since): `mnesia_remote_dirty` with OTP as node a and
+  Clause as node b took 2.1 s against 0.8 s.
+- **Step:** time its phases as OPT4.3 did (`F:/CLAUSE/scratch/opt4/mnesia/run.py`: a copy of the
+  case whose `show/2` prints the milliseconds since the last one); a whole-second figure there would
+  be another wait, not work.
+- **Gate:** the `mnesia` label's golden cases (`.state/scripts/ctest_label.cmd mnesia`).
 
 ### OPT4.4 Raise and catch
 
@@ -723,7 +720,7 @@ Then the steps with no 69A kernel:
 
 Tier OPT4 (measured on the Debug runtime only; each step starts with a Release measurement):
 
-- OPT4.1 (ETS portions, 190x or more), OPT4.2 (map updates, 120-290x), OPT4.3 (mnesia, 260x)
+- OPT4.1 (ETS portions, 190x or more), OPT4.2 (map updates, 120-290x), OPT4.3 remainder
 - OPT4.4 (raise and catch, 85x or more)
 - OPT4.6 (unicode, 25x or more), OPT4.7 (interpreted calls), OPT4.8 (list probe, not isolated)
 - OPT4.10 (compile time), independent of the rest

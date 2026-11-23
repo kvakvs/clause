@@ -283,10 +283,11 @@ stored(Tab, Key) -> clause_mnesia_db:lookup(Tab, Key).
 
 % This node's part of a checkpoint, OTP's mnesia_checkpoint:tm_prepare/1: {ok, Name, IgnoreNew, node()}. The commits
 % of other nodes' transactions still applying here end first, so that their writes come before the checkpoint, where
-% OTP's retainers ignore those transactions instead.
+% OTP's retainers ignore those transactions instead. The transaction of a table copy this node is receiving is not
+% one of them: its sender calls this to join the node to the table's checkpoints, and it ends only afterwards.
 tm_prepare(#checkpoint_args{name = Name} = Cp) ->
     try
-        committed(clause_mnesia_tm:committing(), ?COMMITTED_POLLS),
+        committed(clause_mnesia_tm:committing() -- clause_mnesia_loader:copying(), ?COMMITTED_POLLS),
         supervisor:start_child(mnesia_checkpoint_sup, [Cp])
     of
         {ok, _} -> {ok, Name, [], node()};

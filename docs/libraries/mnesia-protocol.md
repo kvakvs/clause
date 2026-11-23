@@ -553,7 +553,10 @@ ReallyRetain}`. `RamOverridesDump` is the list of tables, `[]` without the optio
   too (an rpc of `mnesia_checkpoint:cast/2`), then sends each record retained so far as
   `{retain, {dirty, send_retainer}, Tab, Key, OldRecords}`. Messages to another node's checkpoint go through
   `erpc:cast(Node, mnesia_checkpoint, cast, [Name, Msg])`, which answers `{ok, Pid}`. A checkpoint keeping the table
-  with least redundancy does not take the new copy.
+  with least redundancy does not take the new copy. Clause's `tm_prepare` first waits for commits of other nodes'
+  transactions still applying on its node, but not for the transaction whose copy the node is receiving just then
+  (`clause_mnesia_loader:copying/0`): that one ends only after the join, and waiting for it took the whole poll
+  budget (about 8 s of `add_table_copy/3` on Windows; plan 20 step OPT4.3).
 - **Retaining after joining:** OTP's node that joined a checkpoint this way keeps none of its own later updates, and
   an update drops a key it had been sent; Clause's retains them ([differences](../differences.md#mnesia)).
 - **A replica goes:** the node losing its replica of a table (`del_table_copy/2`, or the table deleted) drops itself

@@ -13,6 +13,7 @@
     send/4,
     receive_table/4,
     copy/4,
+    copying/0,
     load_pending/0,
     pending/1,
     source/1,
@@ -21,6 +22,9 @@
 ]).
 
 -include("clause_mnesia.hrl").
+
+%% The gvar row naming the transaction whose new copy this node is receiving (plan 20 step OPT4.3).
+-define(COPYING, {clause_mnesia_loader, copying}).
 
 %% Sending.
 
@@ -192,13 +196,27 @@ stored(Tab, Record) -> setelement(1, Record, clause_mnesia_monitor:val({Tab, rec
 
 %% Loading replicas.
 
+% The transaction whose new copy this node is receiving now, in a list, or []: it ends only after the copy, so a
+% checkpoint that joins this node during the copy does not wait for its commit (clause_mnesia_checkpoint:tm_prepare/1).
+% Waiting for it took the whole poll budget, about 8 s of add_table_copy on Windows (plan 20 step OPT4.3).
+copying() ->
+    [Tid || {_, Tid} <- ets:lookup(mnesia_gvar, ?COPYING)].
+
 % A new copy of Tab on Node in transaction Tid: when Node is this node and the table is read on another node, its
 % records are loaded from there first; {LoadNode, Reason} of the copy, or none.
 copy(Tab, Node, Storage, Tid) when Node =:= node() ->
     case clause_mnesia_monitor:val({Tab, where_to_read}) of
         Source when Source =/= nowhere, Source =/= Node ->
             Reason = {add_table_copy, Tid},
-            case receive_table(Tab, Storage, Source, Reason) of
+            % The sender makes the table's checkpoints join this node meanwhile: they must not wait for Tid.
+            ets:insert(mnesia_gvar, {?COPYING, Tid}),
+            Received =
+                try
+                    receive_table(Tab, Storage, Source, Reason)
+                after
+                    ets:delete(mnesia_gvar, ?COPYING)
+                end,
+            case Received of
                 ok -> {Source, Reason};
                 {error, Why} -> mnesia:abort(Why)
             end;

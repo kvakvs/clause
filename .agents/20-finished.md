@@ -255,4 +255,8 @@ the previous step unless noted; the luerl euler run went from 21 s (O2, before p
   atom keys unchanged (155 to 161 ms, within noise) — `97ff8d4b`
 - **OPT4.9** type integers over the 10000-digit budget are told from their bit length before the
   decimal text (`semantic/types/constants.cpp`); a 300000-digit bound compiles in 0.10 s instead of
-  7.5 s, same warning
+  7.5 s, same warning — `7327a288`
+- **OPT4.3** `mnesia:add_table_copy` with active checkpoints 7787 to 12 ms (Release, two Clause nodes): the
+  receiving node's `tm_prepare` waited its whole poll budget (500 polls of 10 ms, 15.6 ms each on Windows) for the
+  commit of the very transaction making the copy; that transaction is now left out
+  (`clause_mnesia_loader:copying/0`)
