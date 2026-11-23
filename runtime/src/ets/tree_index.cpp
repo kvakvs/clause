@@ -18,7 +18,9 @@ class TreeIndex final : public Index {
     }
 
     void insert(const Key &key, DetachedTerm object) override {
-        const auto at = nodes_.lower_bound(key);
+        // A key after the last one goes to the end without a search: keys often arrive in order (ETS tree keys).
+        const auto beyond = !nodes_.empty() && nodes_.key_comp()(*nodes_.rbegin(), key);
+        const auto at = beyond ? nodes_.end() : nodes_.lower_bound(key);
         if (at != nodes_.end() && !nodes_.key_comp()(key, *at)) {
             // An equal key: the new object replaces the old one, its key too, in the same place of the order.
             replace_front(*at, std::move(object));
@@ -26,6 +28,7 @@ class TreeIndex final : public Index {
         }
         Node node;
         node.objects.push_back(std::move(object));
+        node.key = key_of(node.objects.front().word(), nodes_.key_comp().keypos);
         added(node.objects.front());
         nodes_.insert(at, std::move(node));
     }
@@ -120,6 +123,9 @@ class TreeIndex final : public Index {
     // One key's object. Replacing it with an object of an equal key keeps the node's place in the order.
     struct Node {
         mutable Objects objects;
+        // The key word of the object, kept beside it: a comparison on the way down the tree then reads the node
+        // alone, not the object's cell too (ETS tree keys).
+        mutable Word key = 0;
     };
 
     // Term order of node keys, looked up by Key too.
@@ -127,18 +133,16 @@ class TreeIndex final : public Index {
         using is_transparent = void;
         std::size_t keypos;
 
-        Word key(const Node &node) const noexcept { return key_of(node.objects.front().word(), keypos); }
-
         bool operator()(const Node &left, const Node &right) const noexcept {
-            return key_order(key(left), key(right)) < 0;
+            return key_order(left.key, right.key) < 0;
         }
 
         bool operator()(const Node &left, const Key &right) const noexcept {
-            return key_order(key(left), right.word) < 0;
+            return key_order(left.key, right.word) < 0;
         }
 
         bool operator()(const Key &left, const Node &right) const noexcept {
-            return key_order(left.word, key(right)) < 0;
+            return key_order(left.word, right.key) < 0;
         }
     };
 
@@ -146,6 +150,7 @@ class TreeIndex final : public Index {
         auto &front = node.objects.front();
         removed(front);
         front = std::move(object);
+        node.key = key_of(front.word(), nodes_.key_comp().keypos);
         added(front);
     }
 

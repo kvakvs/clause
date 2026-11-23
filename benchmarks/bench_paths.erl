@@ -10,6 +10,9 @@ main(_Args) ->
     Objects = [{K, K rem 7} || K <- lists:seq(1, ?OBJECTS)],
     bench_util:run("paths.ets_insert_set", 5, fun() -> inserted(set, Objects) end),
     bench_util:run("paths.ets_insert_ordered", 5, fun() -> inserted(ordered_set, Objects) end),
+    %% The same keys out of order (100003 is prime, so the keys stay distinct): no in-order shortcut applies.
+    Shuffled = [{(K * 7919) rem 100003, K rem 7} || K <- lists:seq(1, ?OBJECTS)],
+    bench_util:run("paths.ets_insert_shuffled", 5, fun() -> inserted(ordered_set, Shuffled) end),
     Set = ets:new(t, [set, public]),
     ets:insert(Set, Objects),
     bench_util:run("paths.ets_tab2list", 5, fun() -> length(ets:tab2list(Set)) end),

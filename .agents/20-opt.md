@@ -390,12 +390,24 @@ behind OTP (the builtin call and the linear scan under the index threshold; not 
 - **Timed** (idle PC, median of 5): `tab2list` 95.7 to 38.4 ms (OTP 27.4, 1.4x), `interleaved()`
   655 to 557 (OTP 354, 1.57x); `ordered_set` insert 189 (OTP 57.8, 3.3x) and `set` insert 150
   (OTP 95.3, 1.57x) unchanged.
-- **Open:** the inserts. Profiles at `23b141d8`: `ordered_set` is `TreeIndex::insert` 25% +
-  `key_of` 9% + `key_order` 8% (a `std::set` node per object beside its detached copy, a
-  comparison call per level) and the C heap 13%; `set` is the C heap 21% (one block per object
-  and its release at `ets:delete/1`, both in the kernel), `DetachedTerm` 18%, `HashIndex::insert`
-  and `resize` 14%. Both need a different object store (pooled blocks; a B-tree or the object
-  inside the tree node), not a local fix.
+- **Third change** (ETS inserts, 2026-11-23). Profiles at `23b141d8`: `ordered_set` was
+  `TreeIndex::insert` 25% + `key_of` 9% + `key_order` 8% and the C heap 13%; `set` the C heap 21%,
+  `DetachedTerm` 18%, `HashIndex::insert` and `resize` 14%.
+  - a tuple of immediates is detached word for word (`DetachedTerm::flat_copy`), without the graph
+    copy;
+  - a tree node keeps its key word beside the object, so a comparison on the way down reads the
+    node alone;
+  - a key after the tree's last one is inserted at the end without a search (keys arriving in
+    order: the `ets_insert_ordered` kernel is such a load, `ets_insert_shuffled` is not);
+  - `stored_objects` reserves the whole batch.
+- **Timed** (idle PC, median of 5): `ordered_set` insert in order 189 to 88.4 ms (OTP 57.4, 1.54x),
+  shuffled keys 152 (OTP 77.6, 1.96x; about 190 before by the in-order figure, not timed),
+  `set` insert 150 to 131 (OTP 98.8, 1.33x), `interleaved()` 557 to 506 (OTP 355, 1.43x),
+  `tab2list` 40-42 (1.5x).
+- **Open:** what is left is the object store. `ordered_set`: a `std::set` node per object beside
+  its detached block (two C heap blocks and two cache misses per level); `set`: one C heap block
+  per object and its release (`ets:delete/1` is inside the kernels), bucket growth. Both need
+  pooled blocks or objects inside the index nodes (a B-tree for the tree), not a local fix.
 
 ### OPT4.2 remainder: `maps:update_with` on a small map
 
@@ -703,7 +715,8 @@ Tier OPT4 (timed on the idle PC 2026-11-23; OPT4.2 to OPT4.5 and OPT4.8 to OPT4.
 
 - OPT4.6 (unicode normal forms 2.7-3.0x, category 2.2x, properties 1.7x)
 - OPT4.7 (interpreted calls 7.7x of OTP's `erl_eval`)
-- OPT4.1 (ETS: `ordered_set` insert 3.3x, `set` insert 1.6x, `interleaved()` 1.6x, `tab2list` 1.4x)
+- OPT4.1 (ETS: `ordered_set` insert 1.5x in order and 2.0x shuffled, `tab2list` 1.5x, `interleaved()` 1.4x,
+  `set` insert 1.3x)
 - the four-atom-key process dictionary (3.1x, the control of OPT4.5; no step yet)
 - OPT4.2 remainder (`maps:update_with` with 8 keys 2.07x), OPT4.3 remainder
 

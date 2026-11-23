@@ -53,6 +53,9 @@ class DetachedTerm final {
         Word *data() noexcept { return reinterpret_cast<Word *>(offsets() + capacity); }
     };
 
+    // The copy of a tuple of immediates given as its words, header first, charged to `memory` (flat object
+    // copies).
+    static TermResult<DetachedTerm> flat_copy(RuntimeMemory &memory, std::span<const Word> cell) noexcept;
     // A block of `words` with room for `cells` binary cell offsets; may throw std::bad_alloc.
     static Block *allocate(RuntimeMemory &memory, std::size_t words, std::size_t cells);
     // Free the block, if any.

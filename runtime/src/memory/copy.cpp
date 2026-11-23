@@ -403,12 +403,48 @@ TermResult<PersistentCopy> copy_persistent(ProcessContext &writer, PersistentReg
     }
 }
 
+namespace {
+// The words of a tuple of immediates in `source`'s own heap, its header first; empty for any other term. Most ETS
+// objects are such tuples, copied word for word without the graph copy's bookkeeping (flat object copies).
+std::span<const Word> flat_tuple(HeapStorage &source, Word value) noexcept {
+    if ((value & static_cast<Word>(abi::v1::primary_mask)) != abi::v1::boxed_tag) {
+        return {};
+    }
+    const auto area = source.owned(GraphCopy::address(value));
+    if (area.empty() || BoxHeader::kind(area[0]) != BoxedKind::tuple) {
+        return {};
+    }
+    const auto cell = area.first(BoxHeader::count(area[0]) + 1);
+    const auto immediate = [](Word word) { return !GraphCopy::compound(word); };
+    return std::ranges::all_of(cell.subspan(1), immediate) ? std::span<const Word>(cell) : std::span<const Word>{};
+}
+} // namespace
+
+TermResult<DetachedTerm> DetachedTerm::flat_copy(RuntimeMemory &memory, std::span<const Word> cell) noexcept {
+    if (!memory.charge(cell.size())) {
+        return std::unexpected(TermError::resource_limit);
+    }
+    DetachedTerm result;
+    try {
+        result.block_ = allocate(memory, cell.size(), 0);
+    } catch (const std::bad_alloc &) {
+        memory.release(cell.size());
+        return std::unexpected(TermError::out_of_memory);
+    }
+    std::ranges::copy(cell, result.block_->data());
+    result.root_ = reinterpret_cast<Word>(result.block_->data()) | static_cast<Word>(abi::v1::boxed_tag);
+    return result;
+}
+
 TermResult<DetachedTerm> DetachedTerm::copy(ProcessContext &writer, const Term &value) noexcept {
     if (!GraphCopy::compound(value.word())) {
         return DetachedTerm(value.word());
     }
-    const auto &source = TermAccess::storage(writer.heap());
+    auto &source = TermAccess::storage(writer.heap());
     try {
+        if (const auto cell = flat_tuple(source, value.word()); !cell.empty()) {
+            return flat_copy(*source.memory_, cell);
+        }
         GraphCopy graph(source, false);
         if (!graph.discover(value.word())) {
             return std::unexpected(TermError::wrong_owner);

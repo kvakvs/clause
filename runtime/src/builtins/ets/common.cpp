@@ -83,6 +83,12 @@ std::vector<Stored> stored_objects(ProcessContext &context, const Table &table, 
         result.push_back(stored(context, table, objects));
         return result;
     }
+    // Room for every object at once: a long list grew the vector, moving the copies, many times (ETS inserts).
+    std::size_t count = 0;
+    for (auto cell = objects; cell.is_cons(); cell = cell.tail_unchecked()) {
+        ++count;
+    }
+    result.reserve(count);
     auto rest = objects;
     for (; rest.is_cons(); rest = rest.tail_unchecked()) {
         result.push_back(stored(context, table, rest.head_unchecked()));
