@@ -79,7 +79,7 @@ class TreeIndex final : public Index {
 
     std::size_t slots() const override { return nodes_.size(); }
 
-    void slot(std::size_t index, std::vector<Word> &objects) const override {
+    void slot(std::size_t index, SlotObjects &objects) const override {
         objects.push_back(std::next(nodes_.begin(), static_cast<std::ptrdiff_t>(index))->objects.front().word());
     }
 

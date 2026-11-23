@@ -121,7 +121,7 @@ class HashIndex final : public Index {
 
     std::size_t slots() const override { return buckets_.size(); }
 
-    void slot(std::size_t index, std::vector<Word> &objects) const override {
+    void slot(std::size_t index, SlotObjects &objects) const override {
         for (const auto &entry : buckets_[index]) {
             if (!entry.erased) {
                 std::ranges::transform(entry.objects, std::back_inserter(objects), &DetachedTerm::word);

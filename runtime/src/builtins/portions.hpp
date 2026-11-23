@@ -42,6 +42,14 @@ inline Term list_of(ProcessContext &context, std::span<const Word> elements) {
     return need(factory.list_of_words(elements, need(factory.nil())));
 }
 
+// [Head | Tail] of two such words, built the same way.
+inline Word cons_of(ProcessContext &context, Word head, Word tail) {
+    if (const auto bumped = detail::TermAccess::bump_list(context.heap(), {&head, 1}, tail)) {
+        return *bumped;
+    }
+    return need(TermFactory(context).cons(detail::TermAccess::make(head), detail::TermAccess::make(tail))).word();
+}
+
 // A count kept in a register between portions, and its value.
 Word count_word(ProcessContext &context, std::size_t count);
 std::size_t count_of(ProcessContext &context, Word word);

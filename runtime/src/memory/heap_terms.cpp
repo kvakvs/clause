@@ -149,12 +149,20 @@ std::span<const Word> TermAccess::cons_cell(HeapStorage &storage, Word value) no
 
 std::span<Word> TermAccess::bump(HeapStorage &storage, std::size_t words) noexcept {
     storage.absorb();
-    if (words == 0 || storage.pending_ || storage.options_.limit_bytes != UNLIMITED_HEAP_BYTES ||
-        !storage.heap_.fits(words)) {
+    if (words == 0 || storage.pending_ || storage.options_.limit_bytes != UNLIMITED_HEAP_BYTES) {
+        return {};
+    }
+    // The areas HeapStorage::area_for chooses without growing: the heap block, then the newest fragment, so a
+    // builtin that fills the block keeps bumping until its next safepoint.
+    auto *area = storage.heap_.fits(words) ? &storage.heap_ : nullptr;
+    if (area == nullptr && !storage.fragments_.empty() && storage.fragments_.back().fits(words)) {
+        area = &storage.fragments_.back();
+    }
+    if (area == nullptr) {
         return {};
     }
     storage.used_words_ += words;
-    return storage.heap_.claim(words);
+    return area->claim(words);
 }
 
 std::optional<Word> TermAccess::bump_tuple(ProcessHeap &heap, std::span<const Word> elements) noexcept {

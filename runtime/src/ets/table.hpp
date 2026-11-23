@@ -196,7 +196,8 @@ class Table final {
             const std::shared_lock lock(parts_[at].mutex);
             const auto slots = parts_[at].index->slots();
             if (rest < slots) {
-                std::vector<Word> objects;
+                // A slot holds a few objects: read into an inline buffer, with no allocation per slot (ETS walks).
+                boost::container::small_vector<Word, 16> objects;
                 parts_[at].index->slot(rest, objects);
                 f(std::span<const Word>(objects));
                 return Reached::objects;

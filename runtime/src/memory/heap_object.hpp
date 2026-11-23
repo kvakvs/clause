@@ -77,8 +77,9 @@ struct TermAccess {
     static std::optional<Word> bump_list(ProcessHeap &heap, std::span<const Word> elements, Word tail) noexcept;
     // The tuple of `elements` bumped the same way, under the same conditions (bumped word builders).
     static std::optional<Word> bump_tuple(ProcessHeap &heap, std::span<const Word> elements) noexcept;
-    // Words bumped off the heap block's free words, not zeroed, for a builder that writes every one at once; empty
-    // when they do not fit, a reservation is pending or a budget applies (bumped word builders).
+    // Words bumped off the free words of the heap block or of the newest fragment, not zeroed, for a builder that
+    // writes every one at once; empty when they fit neither, a reservation is pending or a budget applies (bumped
+    // word builders).
     static std::span<Word> bump(HeapStorage &storage, std::size_t words) noexcept;
     // Committed words that are not zeroed, for a builder that writes every one before the heap is walked again; empty
     // when the heap refuses them (decoded containers).

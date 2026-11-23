@@ -379,9 +379,23 @@ behind OTP (the builtin call and the linear scan under the index threshold; not 
 - **Timed** (idle PC, 100000 objects): `ordered_set` insert 268 to 186 ms (OTP 56.9, 3.3x),
   `tab2list` 126 to 95.6 (OTP 28.1, 3.4x), `interleaved()` 739 to 640 (OTP 363, 1.8x), `set`
   insert 165 to 151 (OTP 96.2, 1.6x).
-- **Open:** all four are still behind. Next by profile: the ordered index is a `std::set` of
-  objects with a node allocation and a structural key comparison per level; `tab2list` copies each
-  stored object out one at a time; `set` insert allocates a detached copy per object.
+- **Second change** (ETS walks, 2026-11-23). Profile of `tab2list` at `23b141d8`: `copy_out`
+  22%, then 20% in the C heap (a `std::vector` of each slot's objects in `Table::visit_slot`) and
+  the generic reservation for each result cons and, once the heap block was full, for each tuple.
+  - `visit_slot` reads a slot into an inline buffer (`SlotObjects`);
+  - the walk's result cells are bumped (`cons_of`);
+  - `TermAccess::bump` takes the newest fragment when the heap block is full, as
+    `HeapStorage::area_for` does, so a builtin that outgrows the block keeps bumping until its
+    next safepoint (every bumped builder gains).
+- **Timed** (idle PC, median of 5): `tab2list` 95.7 to 38.4 ms (OTP 27.4, 1.4x), `interleaved()`
+  655 to 557 (OTP 354, 1.57x); `ordered_set` insert 189 (OTP 57.8, 3.3x) and `set` insert 150
+  (OTP 95.3, 1.57x) unchanged.
+- **Open:** the inserts. Profiles at `23b141d8`: `ordered_set` is `TreeIndex::insert` 25% +
+  `key_of` 9% + `key_order` 8% (a `std::set` node per object beside its detached copy, a
+  comparison call per level) and the C heap 13%; `set` is the C heap 21% (one block per object
+  and its release at `ets:delete/1`, both in the kernel), `DetachedTerm` 18%, `HashIndex::insert`
+  and `resize` 14%. Both need a different object store (pooled blocks; a B-tree or the object
+  inside the tree node), not a local fix.
 
 ### OPT4.2 remainder: `maps:update_with` on a small map
 
@@ -689,7 +703,7 @@ Tier OPT4 (timed on the idle PC 2026-11-23; OPT4.2 to OPT4.5 and OPT4.8 to OPT4.
 
 - OPT4.6 (unicode normal forms 2.7-3.0x, category 2.2x, properties 1.7x)
 - OPT4.7 (interpreted calls 7.7x of OTP's `erl_eval`)
-- OPT4.1 (ETS: `ordered_set` insert 3.3x, `tab2list` 3.4x, `interleaved()` 1.8x, `set` insert 1.6x)
+- OPT4.1 (ETS: `ordered_set` insert 3.3x, `set` insert 1.6x, `interleaved()` 1.6x, `tab2list` 1.4x)
 - the four-atom-key process dictionary (3.1x, the control of OPT4.5; no step yet)
 - OPT4.2 remainder (`maps:update_with` with 8 keys 2.07x), OPT4.3 remainder
 

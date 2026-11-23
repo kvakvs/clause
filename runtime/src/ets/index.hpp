@@ -15,6 +15,8 @@
 namespace clause::runtime::detail::ets {
 // The objects of one key in insertion order; a set or ordered_set key holds one.
 using Objects = boost::container::small_vector<DetachedTerm, 1>;
+// The object words of one slot, appended to the caller's buffer whatever its inline size (ETS walks).
+using SlotObjects = boost::container::small_vector_base<Word>;
 
 // A key looked for: its word, readable by any process, and its hash (hash indexes only).
 struct Key {
@@ -89,7 +91,7 @@ class Index {
     // The slots of slot/2: hash buckets, or one object each in a tree.
     virtual std::size_t slots() const = 0;
     // Append the objects of one slot.
-    virtual void slot(std::size_t index, std::vector<Word> &objects) const = 0;
+    virtual void slot(std::size_t index, SlotObjects &objects) const = 0;
 
     // Edit every live object, or only those of `only`, as `decide` says; the objects erased or replaced. A hash index
     // keeps its buckets while it edits, and removed keys stay kept while fixed.

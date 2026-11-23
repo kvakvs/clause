@@ -35,7 +35,7 @@ constexpr BuiltinFrame WALK_FRAME = continuation_frame(&guarded<walk_continue>, 
 void gather_object(ProcessContext &context, Walk &walk, Word object) {
     if (walk.gather == Gather::objects) {
         const auto copy = copy_out(context, object);
-        walk.words()[0] = need(TermFactory(context).cons(copy, detail::TermAccess::make(walk.words()[0]))).word();
+        walk.words()[0] = cons_of(context, copy.word(), walk.words()[0]);
         return;
     }
     const auto result = run_stored(context, *walk.program, object);
@@ -46,7 +46,7 @@ void gather_object(ProcessContext &context, Walk &walk, Word object) {
         walk.count += result->word() == abi::v1::true_atom ? 1 : 0;
         return;
     }
-    walk.words()[0] = need(TermFactory(context).cons(*result, detail::TermAccess::make(walk.words()[0]))).word();
+    walk.words()[0] = cons_of(context, result->word(), walk.words()[0]);
 }
 
 // One portion over a hash table's slots; whether the walk reached the end.
