@@ -114,7 +114,7 @@ TermError heap_fault(HeapError error) {
 }
 
 // The slot of `key` among word entries in exact key order, by binary search with a probe of the map's heap.
-TermResult<MapPosition> word_position(std::span<const MapWords> entries, const Term &map, const Term &key) {
+TermResult<MapPosition> ordered_position(std::span<const MapWords> entries, const Term &map, const Term &key) {
     const TermProbe probe({.map = map, .key = key});
     std::size_t first = 0;
     std::size_t last = entries.size();
@@ -134,6 +134,17 @@ TermResult<MapPosition> word_position(std::span<const MapWords> entries, const T
         }
     }
     return MapPosition{first, false};
+}
+
+// The slot of `key` among word entries: a present atom or integer key by its word alone (map atom keys), any other
+// key and a new one by its order.
+TermResult<MapPosition> word_position(std::span<const MapWords> entries, const Term &map, const Term &key) {
+    const auto found =
+        immediate_key(key.word()) ? std::ranges::find(entries, key.word(), &MapWords::first) : entries.end();
+    if (found != entries.end()) {
+        return MapPosition{static_cast<std::size_t>(found - entries.begin()), true};
+    }
+    return ordered_position(entries, map, key);
 }
 
 // Word entries of a classic map, with room for a few new keys without allocating (OPT0.5).

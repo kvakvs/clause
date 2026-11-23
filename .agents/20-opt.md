@@ -386,6 +386,24 @@ most gaps:
   OPT1.6 remainder). `dataproc.map_update` (literal keys) is 0.53x of OTP, so literal keys are not
   affected.
 - **Related:** OPT1.6 and OPT3.14 remainders; do this step with them if the profile agrees.
+- **Release baseline** (78000 updates): `Map#{K => maps:get(K, Map, 0) + 1}` with 30 keys 54.6 ms
+  against OTP's 15.9 (3.4x), `maps:update_with` with 8 keys 12.1 against 6.1 (2.0x), with 30 keys
+  13.5 against 16.1 (ahead). The Debug table above overstated the gap 30 to 80 times.
+- **Profile** (2026-11-23, `build/prof`, the 30-key `put_get`): 33% `Term::kind`, then
+  `structural_order`, `atom_table::find`, `memcmp`, `Term::atom_spelling`: the binary search of
+  the flat map orders atom keys by spelling through `Term`s (the first suspect; no inline cache was
+  involved).
+- **Done, timing pending** (2026-11-23, the PC was busy):
+  - an immediate key (atom, small integer) is found in a flat map by scanning the key words
+    (`find_word`), and a present one is placed for an update the same way (`word_position`);
+  - `TermProbe::order` orders two atoms by `atom_order` with no `Term`;
+  - `Term::kind` reads a boxed term's kind from its header through a table instead of decoding the
+    whole cell (`KIND_OF_HEADER`): every type test of the runtime goes through it, and it was
+    17-33% of the map, merge and unicode profiles.
+  - Profile after: the generated loop 15%, then `TermAccess::object`, `Term::from_word` and the
+    builtin call of `maps:get/3`; no ordering left. Gates green.
+- **Open:** time `paths.map_*` on an idle PC. `maps:update_with` with 8 keys is the generated
+  `update_with` loop and the fun call (32% + apply), not the map.
 
 ### OPT4.3 `mnesia:add_table_copy` with active checkpoints
 

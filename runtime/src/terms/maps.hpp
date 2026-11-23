@@ -28,6 +28,8 @@ struct MapPosition {
     bool found;
 };
 
+// Whether a key word holds its whole term: it equals a stored key only as the same word (map atom keys).
+bool immediate_key(Word key) noexcept;
 // Find the exact-order slot of key by binary search; shared by staged updates and published lookup.
 TermResult<MapPosition> map_position(std::span<const MapEntry> entries, const Term &key);
 // Read one canonical pair after the owning map's shape and lifetime have been proved.

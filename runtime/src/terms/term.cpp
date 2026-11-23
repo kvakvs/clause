@@ -1,6 +1,8 @@
 #include "../memory/heap_object.hpp"
 #include "../memory/heap_storage.hpp"
 #include "atom_table.hpp"
+#include "term_layout.hpp"
+#include <array>
 #include <clause/runtime/atoms.hpp>
 #include <clause/runtime/process_context.hpp>
 
@@ -70,13 +72,42 @@ TermResult<std::string_view> Term::atom_spelling() const noexcept {
 
 Word Term::word() const noexcept { return value_; }
 
+namespace {
+// The headers the table below covers: BoxedKind's five bits.
+constexpr std::size_t HEADER_KINDS = 32;
+
+// The term kind each boxed header stands for by itself; invalid for a header that is no term of its own. Read by
+// Term::kind, which every type test goes through, instead of decoding the whole cell (kind fast path).
+constexpr std::array<TermKind, HEADER_KINDS> KIND_OF_HEADER = [] {
+    std::array<TermKind, HEADER_KINDS> kinds{};
+    kinds.fill(TermKind::invalid);
+    const auto set = [&kinds](BoxedKind header, TermKind kind) { kinds.at(static_cast<std::size_t>(header)) = kind; };
+    set(BoxedKind::tuple, TermKind::tuple);
+    set(BoxedKind::native_record, TermKind::native_record);
+    set(BoxedKind::bignum, TermKind::bignum);
+    set(BoxedKind::reference, TermKind::local_reference);
+    set(BoxedKind::fun_closure, TermKind::function);
+    set(BoxedKind::floating, TermKind::floating);
+    set(BoxedKind::refc_binary, TermKind::bitstring);
+    set(BoxedKind::heap_binary, TermKind::bitstring);
+    set(BoxedKind::sub_binary, TermKind::bitstring);
+    set(BoxedKind::ext_pid, TermKind::external_pid);
+    set(BoxedKind::ext_port, TermKind::external_port);
+    set(BoxedKind::ext_ref, TermKind::external_reference);
+    set(BoxedKind::map, TermKind::map);
+    set(BoxedKind::tree_map, TermKind::map);
+    return kinds;
+}();
+} // namespace
+
 TermKind Term::kind() const {
     const auto kind = TermTag{value_}.get_kind();
-    if (kind == TermKind::boxed || kind == TermKind::list) {
-        const auto object = detail::TermAccess::object(*this);
-        return object ? object->kind : TermKind::invalid;
+    if (kind != TermKind::boxed) {
+        // A list word names a cons cell; every other word here is an immediate.
+        return kind;
     }
-    return kind;
+    const auto header = detail::layout::BoxHeader::kind(detail::TermAccess::trusted(value_)[0]);
+    return KIND_OF_HEADER.at(static_cast<std::size_t>(header) % HEADER_KINDS);
 }
 
 } // namespace clause::runtime

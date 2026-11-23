@@ -1,6 +1,7 @@
 #include "../memory/heap_object.hpp"
 #include "maps.hpp"
 #include "structural_order.hpp"
+#include "word_order.hpp"
 #include <new>
 #include <stdexcept>
 
@@ -40,6 +41,10 @@ TermResult<int> TermProbe::order(Word stored) const {
     if (const auto order = small_order(stored, key_.word())) {
         return *order;
     }
+    // Two atoms order by their spellings, read from the atom table with no Term (map atom keys).
+    if (const auto order = atom_order(stored, key_.word())) {
+        return *order;
+    }
     const auto key = TermAccess::child(map_, stored);
     if (!key) {
         return std::unexpected(TermError::invalid_encoding);
@@ -67,7 +72,32 @@ TermResult<MapEntry> map_entry(const Term &map, std::size_t index) {
     return MapEntry{*key, *value};
 }
 
+bool immediate_key(Word key) noexcept {
+    const auto primary = key & static_cast<Word>(abi::v1::primary_mask);
+    return primary != abi::v1::list_tag && primary != abi::v1::boxed_tag;
+}
+
 namespace {
+// The value word of an immediate key in a classic map's cell, found by scanning the key words: such a key equals a
+// stored key only as the same word, so nothing is ordered (map atom keys).
+std::optional<Word> scan(std::span<const Word> pairs, Word key) noexcept {
+    for (std::size_t index = 0; index + 1 < pairs.size(); index += 2) {
+        if (pairs[index] == key) {
+            return pairs[index + 1];
+        }
+    }
+    return std::nullopt;
+}
+
+// The value of an immediate key among a classic map's key and value words (map atom keys).
+TermResult<std::optional<Term>> find_word(const Term &map, std::span<const Word> pairs, Word key) {
+    const auto value = scan(pairs, key);
+    if (!value) {
+        return std::nullopt;
+    }
+    return TermAccess::child(map, *value).transform([](const Term &found) { return std::optional<Term>(found); });
+}
+
 // Search a map tree (on-heap map trees).
 TermResult<std::optional<Term>> find_in_tree(const Term &map, const Term &key, const layout::TreeMapCell &tree) {
     const TermProbe probe({.map = map, .key = key});
@@ -81,28 +111,20 @@ TermResult<std::optional<Term>> find_in_tree(const Term &map, const Term &key, c
     return TermAccess::child(map, **found).transform([](const Term &value) { return std::optional<Term>(value); });
 }
 
-// Search published storage without materializing an entry vector or coercing key types.
-TermResult<std::optional<Term>> find(const Term &map, const Term &key, std::size_t size) {
-    const auto admitted = TermAccess::child(map, key.word());
-    if (!admitted) {
-        return std::unexpected(admitted.error());
-    }
-    const auto object = TermAccess::object(map).value();
-    if (const auto *tree = tree_of(object)) {
-        return find_in_tree(map, *admitted, *tree);
-    }
-    // Probe the stored key words; only the found value becomes a term (OPT0.5).
-    const TermProbe probe({.map = map, .key = *admitted});
+// The value of a key among a classic map's key and value words, by binary search in key order: the stored key
+// words are probed and only the found value becomes a term (OPT0.5).
+TermResult<std::optional<Term>> find_ordered(const Term &map, const Term &key, std::span<const Word> pairs) {
+    const TermProbe probe({.map = map, .key = key});
     std::size_t first = 0;
-    std::size_t last = size;
+    std::size_t last = pairs.size() / 2;
     while (first < last) {
         const auto middle = first + (last - first) / 2;
-        const auto order = probe.order(object.words[1 + 2 * middle]);
+        const auto order = probe.order(pairs[2 * middle]);
         if (!order) {
             return std::unexpected(order.error());
         }
         if (*order == 0) {
-            return TermAccess::child(map, object.words[2 + 2 * middle]).transform([](const Term &value) {
+            return TermAccess::child(map, pairs[1 + 2 * middle]).transform([](const Term &value) {
                 return std::optional<Term>(value);
             });
         }
@@ -113,6 +135,20 @@ TermResult<std::optional<Term>> find(const Term &map, const Term &key, std::size
         }
     }
     return std::nullopt;
+}
+
+// Search published storage without materializing an entry vector or coercing key types.
+TermResult<std::optional<Term>> find(const Term &map, const Term &key, std::size_t size) {
+    const auto admitted = TermAccess::child(map, key.word());
+    if (!admitted) {
+        return std::unexpected(admitted.error());
+    }
+    const auto object = TermAccess::object(map).value();
+    if (const auto *tree = tree_of(object)) {
+        return find_in_tree(map, *admitted, *tree);
+    }
+    const auto pairs = object.words.subspan(1, 2 * size);
+    return immediate_key(key.word()) ? find_word(map, pairs, key.word()) : find_ordered(map, *admitted, pairs);
 }
 } // namespace
 } // namespace clause::runtime::detail
