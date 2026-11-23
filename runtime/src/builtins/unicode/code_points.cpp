@@ -5,6 +5,7 @@
 #include "tables.hpp"
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <vector>
 
 // unicode_util:cp/1 and gc/1 over terms (plan 21 step LIB4): a clause-for-clause port of Clause's unicode_util.erl,
@@ -607,10 +608,55 @@ std::pair<std::string_view, std::string_view> category_names(char32_t code) {
     return tables::CATEGORIES.at(tables::lookup(tables::category_ranges(), code, tables::NOT_ASSIGNED));
 }
 
+namespace {
+// The atoms of a category tuple, whose words are looked up once (unicode category atoms).
+using CategoryAtoms = std::pair<const CachedAtom *, const CachedAtom *>;
+
+// tables::CATEGORIES as cached literal atoms, in the same order: interning two spellings on every call was most of
+// unicode:category/1 (unicode category atoms).
+constexpr std::array<CategoryAtoms, tables::CATEGORIES.size()> CATEGORY_ATOMS{{
+    {&"letter"_atom, &"uppercase"_atom},
+    {&"letter"_atom, &"lowercase"_atom},
+    {&"letter"_atom, &"titlecase"_atom},
+    {&"mark"_atom, &"non_spacing"_atom},
+    {&"mark"_atom, &"spacing_combining"_atom},
+    {&"mark"_atom, &"enclosing"_atom},
+    {&"number"_atom, &"decimal"_atom},
+    {&"number"_atom, &"letter"_atom},
+    {&"number"_atom, &"other"_atom},
+    {&"separator"_atom, &"space"_atom},
+    {&"separator"_atom, &"line"_atom},
+    {&"separator"_atom, &"paragraph"_atom},
+    {&"other"_atom, &"control"_atom},
+    {&"other"_atom, &"format"_atom},
+    {&"other"_atom, &"surrogate"_atom},
+    {&"other"_atom, &"private"_atom},
+    {&"other"_atom, &"not_assigned"_atom},
+    {&"letter"_atom, &"modifier"_atom},
+    {&"letter"_atom, &"other"_atom},
+    {&"punctuation"_atom, &"connector"_atom},
+    {&"punctuation"_atom, &"dash"_atom},
+    {&"punctuation"_atom, &"open"_atom},
+    {&"punctuation"_atom, &"close"_atom},
+    {&"punctuation"_atom, &"initial"_atom},
+    {&"punctuation"_atom, &"final"_atom},
+    {&"punctuation"_atom, &"other"_atom},
+    {&"symbol"_atom, &"math"_atom},
+    {&"symbol"_atom, &"currency"_atom},
+    {&"symbol"_atom, &"modifier"_atom},
+    {&"symbol"_atom, &"other"_atom},
+}};
+
+} // namespace
+
 Term category_term(ProcessContext &context, char32_t code) {
-    const auto [group, name] = category_names(code);
+    const auto index = tables::lookup(tables::category_ranges(), code, tables::NOT_ASSIGNED);
+    const auto [group, name] = CATEGORY_ATOMS.at(index);
+    // The two tables are written out separately and must spell the same tuples.
+    assert(group->spelling() == tables::CATEGORIES.at(index).first &&
+           name->spelling() == tables::CATEGORIES.at(index).second);
     TermFactory factory(context);
-    const std::array parts{need(factory.atom(group)), need(factory.atom(name))};
+    const std::array parts{need(factory.atom(*group)), need(factory.atom(*name))};
     return need(factory.tuple(parts));
 }
 

@@ -3,7 +3,7 @@
 #include "tables.hpp"
 #include <algorithm>
 #include <array>
-#include <vector>
+#include <boost/container/small_vector.hpp>
 
 // unicode_util's nfd/nfkd/nfc/nfkc (plan 21 step LIB4): the cluster gc/1 finds, decomposed through the tables
 // (Hangul syllables to jamo), canonically ordered, and for the composed forms recombined pairwise as OTP's
@@ -18,7 +18,12 @@ struct Tagged {
     char32_t code;
 };
 
-using Codes = std::vector<char32_t>;
+// Clusters and their decompositions are a few code points: kept inline, so normalizing one allocates nothing
+// (unicode small buffers).
+constexpr std::size_t INLINE_CODES = 16;
+using Codes = boost::container::small_vector<char32_t, INLINE_CODES>;
+using Run = boost::container::small_vector<Tagged, INLINE_CODES>;
+using Terms = boost::container::small_vector<Term, INLINE_CODES>;
 
 bool is_hangul(char32_t code) { return code >= 0xAC00 && code <= 0xD7A3; }
 
@@ -30,8 +35,8 @@ const tables::Decomposition *decomposition(char32_t code) {
     return found != entries.end() && found->code_point == code ? &*found : nullptr;
 }
 
-std::vector<Tagged> tagged_run(std::uint32_t offset, std::uint8_t size) {
-    std::vector<Tagged> run;
+Run tagged_run(std::uint32_t offset, std::uint8_t size) {
+    Run run;
     for (const auto code : tables::points().subspan(offset, size)) {
         run.push_back({.ccc = combining_class(code), .code = code});
     }
@@ -39,9 +44,9 @@ std::vector<Tagged> tagged_run(std::uint32_t offset, std::uint8_t size) {
 }
 
 // The jamo of a precomposed Hangul syllable.
-std::vector<Tagged> hangul_jamo(char32_t code) {
+Run hangul_jamo(char32_t code) {
     const auto syllable = code - 0xAC00;
-    std::vector<Tagged> jamo{{0, 0x1100 + syllable / 588}, {0, 0x1161 + (syllable % 588) / 28}};
+    Run jamo{{0, 0x1100 + syllable / 588}, {0, 0x1161 + (syllable % 588) / 28}};
     if (syllable % 28 != 0) {
         jamo.push_back({0, syllable % 28 + 0x11A7});
     }
@@ -49,7 +54,7 @@ std::vector<Tagged> hangul_jamo(char32_t code) {
 }
 
 // decompose_1 / decompose_compat_1 of one code point: [{CCC, CP}].
-std::vector<Tagged> decomposed_point(char32_t code, bool compat) {
+Run decomposed_point(char32_t code, bool compat) {
     if (is_hangul(code)) {
         return hangul_jamo(code);
     }
@@ -63,8 +68,21 @@ std::vector<Tagged> decomposed_point(char32_t code, bool compat) {
     return {{.ccc = combining_class(code), .code = code}};
 }
 
+// Sort a short run by combining class, keeping the order of equal classes: an insertion sort, which unlike
+// std::stable_sort takes no buffer (unicode small buffers).
+void order_run(Run &tagged, std::size_t first, std::size_t last) {
+    for (auto at = first + 1; at < last; ++at) {
+        const auto moved = tagged[at];
+        auto hole = at;
+        for (; hole > first && tagged[hole - 1].ccc > moved.ccc; --hole) {
+            tagged[hole] = tagged[hole - 1];
+        }
+        tagged[hole] = moved;
+    }
+}
+
 // canonical_order: runs of non-starters sorted by combining class (stable).
-Codes canonical_order(std::vector<Tagged> tagged) {
+Codes canonical_order(Run tagged) {
     Codes codes;
     for (std::size_t at = 0; at < tagged.size();) {
         if (tagged[at].ccc == 0) {
@@ -75,9 +93,7 @@ Codes canonical_order(std::vector<Tagged> tagged) {
         while (end < tagged.size() && tagged[end].ccc > 0) {
             ++end;
         }
-        std::stable_sort(tagged.begin() + static_cast<std::ptrdiff_t>(at),
-                         tagged.begin() + static_cast<std::ptrdiff_t>(end),
-                         [](const Tagged &a, const Tagged &b) { return a.ccc < b.ccc; });
+        order_run(tagged, at, end);
         for (; at < end; ++at) {
             codes.push_back(tagged[at].code);
         }
@@ -87,7 +103,7 @@ Codes canonical_order(std::vector<Tagged> tagged) {
 
 // decompose / decompose_compat of a cluster (one code point or several).
 Codes decomposed(const Codes &cluster, bool compat) {
-    std::vector<Tagged> tagged;
+    Run tagged;
     for (const auto code : cluster) {
         const auto part = decomposed_point(code, compat);
         tagged.insert(tagged.end(), part.begin(), part.end());
@@ -192,7 +208,7 @@ Term cluster_term(ProcessContext &context, const Codes &codes) {
     if (codes.size() == 1) {
         return need(factory.integer(static_cast<std::int64_t>(codes[0])));
     }
-    std::vector<Term> items;
+    Terms items;
     for (const auto code : codes) {
         items.push_back(need(factory.integer(static_cast<std::int64_t>(code))));
     }
@@ -235,7 +251,7 @@ Term normalized_cluster(ProcessContext &context, const Codes &cluster, Form form
     if (codes.size() <= 1) {
         return cluster_term(context, codes);
     }
-    std::vector<Term> items;
+    Terms items;
     for (const auto code : compose_compat(context, codes)) {
         items.push_back(need(TermFactory(context).integer(static_cast<std::int64_t>(code))));
     }

@@ -5,6 +5,7 @@
 #include "tables.hpp"
 #include <algorithm>
 #include <array>
+#include <boost/container/small_vector.hpp>
 #include <string>
 #include <vector>
 
@@ -31,8 +32,11 @@ template <Form F> Term normalized1(ProcessContext &context, const Term &data) {
 // unicode_util:uppercase/1, lowercase/1, titlecase/1 and casefold/1.
 template <Case C> Term cased1(ProcessContext &context, const Term &data) { return mapped_first(context, data, C); }
 
+// The normalized code points of a text; short texts stay inline (unicode small buffers).
+using Text = boost::container::small_vector<char32_t, 32>;
+
 // The code points of a cluster term appended.
-void append_cluster(std::u32string &codes, const Term &cluster) {
+void append_cluster(Text &codes, const Term &cluster) {
     if (cluster.is_integer()) {
         codes.push_back(static_cast<char32_t>(*cluster.integer_value()));
         return;
@@ -43,7 +47,7 @@ void append_cluster(std::u32string &codes, const Term &cluster) {
 }
 
 // The normalized text as a list of code points or a UTF-8 binary.
-Term text_term(ProcessContext &context, const std::u32string &codes, bool binary) {
+Term text_term(ProcessContext &context, const Text &codes, bool binary) {
     TermFactory factory(context);
     if (binary) {
         std::string text;
@@ -52,7 +56,7 @@ Term text_term(ProcessContext &context, const std::u32string &codes, bool binary
         }
         return need(factory.binary(std::as_bytes(std::span(text))));
     }
-    std::vector<Term> items;
+    boost::container::small_vector<Term, 32> items;
     items.reserve(codes.size());
     for (const auto code : codes) {
         items.push_back(need(factory.integer(static_cast<std::int64_t>(code))));
@@ -62,7 +66,7 @@ Term text_term(ProcessContext &context, const std::u32string &codes, bool binary
 
 // unicode's characters_to_nf*_list and _binary loops: the normalized text; {error, Converted, Rest} at invalid UTF-8.
 Term normalized_text(ProcessContext &context, const Term &data, Form form, bool binary) {
-    std::u32string codes;
+    Text codes;
     Term rest = data;
     auto next = normalized_term(context, rest, form);
     while (next.is_cons()) {

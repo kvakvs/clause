@@ -412,7 +412,18 @@ most gaps:
   4-34 ms on OTP; category and property lookups 63-88 ms against 2-3 ms (25x or more).
 - **Where:** `library/stdlib/unicode.erl`, `unicode_util.erl`, `clause_unicode.erl`,
   `runtime/src/builtins/unicode/`.
-- **Open:** whether the time is in the table lookups or in the Erlang loops around them.
+- **Release baseline:** normal forms 109-116 ms against OTP's 7.8-8.4 (14x), `category` 47.4
+  against 3.5 (13.6x), properties 20.0 against 4.9 (4.1x).
+- **Profiles** (2026-11-23, `build/prof`): neither the tables nor Erlang loops (the functions are
+  C++ builtins). `category/1`: 26% `AtomStorage::intern_spelling` + 16% `memcmp` + 12% ntdll
+  (locks), interning the two category atoms by spelling on each call. Normal forms: 32% ntdll, the
+  heap allocations of about ten small vectors per cluster.
+- **Done, timing pending** (2026-11-23, the PC was busy): category tuples from cached literal atoms
+  (`CATEGORY_ATOMS`), clusters, decompositions and term lists in inline small buffers, an insertion
+  sort for canonical order. Profiles after: no ntdll and no interning; what is left is the `Term`
+  API (`Term::kind` 11%, heap reservations). Gates green. **Open:** time the `paths.unicode_*`
+  kernels on an idle PC and record them; if still far behind, the next cost is the per-call `Term`
+  walk (`gc_term` builds a cons per cluster) and `is_whitespace`/`is_id_start` (not profiled yet).
 
 ### OPT4.7 Interpreted calls (`clause_interp`)
 
