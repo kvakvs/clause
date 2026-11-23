@@ -466,10 +466,16 @@ behind OTP (the builtin call and the linear scan under the index threshold; not 
   Every word-level builder gains (ETS `copy_out`, maps, merges).
 - **Timed** (idle PC, median of 5): normal forms 28-34 to 20-24 ms (OTP 7.1-7.9, 2.7-3.0x),
   `category` 12.6 to 7.4 (OTP 3.4, 2.2x), properties 8.1 (1.7x); ETS `tab2list` 95.7 to 80.8.
-- **Open:** the profiles are flat now. What is left per call: the call into a builtin through a
-  fun (`CLAUSE_apply_v1`, frame entry, the typed adapter's `Term`s), the two atom lookups of a
-  category tuple (`AtomStorage::intern` checks the cached word against the atom table; the 30
-  tuples could be constants) and the decomposition itself.
+- **Fourth change** (direct calls, 2026-11-23): `unicode:category/1`, `is_whitespace/1`,
+  `is_id_start/1`, `is_id_continue/1` and the eight `characters_to_nf*` are direct builtins (they
+  never trap or wait), so generated code calls them without a frame transfer.
+- **Timed** (idle PC, median of 5): properties 8.1 to 4.4 ms (OTP 4.7, 0.93x), `category` 7.4 to
+  5.6 (OTP 3.4, 1.66x); normal forms 19.6-23.5 (OTP 7.3-7.9, 2.7-3.0x; the kernel calls them
+  through a fun, which takes the frame entry).
+- **Open:** normal forms: the call of a builtin through a fun (`CLAUSE_apply_v1`, frame entry, the
+  typed adapter's `Term`s) and the decomposition itself; `category/1`: the two atom lookups
+  (`AtomStorage::intern` checks the cached word against the atom table; the 30 tuples could be
+  constants).
 
 ### OPT4.7 Interpreted calls (`clause_interp`)
 
@@ -492,10 +498,16 @@ behind OTP (the builtin call and the linear scan under the index threshold; not 
   call. OTP's `erl_eval` on the same forms with a local function handler
   (`F:/CLAUSE/scratch/opt4/interp/otp_eval.escript`): 0.23 s, 0.77 us a call. Clause is 7.7x
   behind.
-- **Open:** what is left is spread over `erl_eval`'s own steps (`Term::kind` 13% before its table,
-  the `seq` loop 7%, heap allocation 6%, tuple builds) and the route into the module; profile
-  again at HEAD and split the call cost (`error_handler` route, `'$clause_interp_stack'` frames,
-  evaluation) before the next change.
+- **Profile at `085481eb`** (1.80 s): still flat. `Term::kind` 11%, the evaluator's own loop
+  (`seq.cycle`) 8%, the C heap 7.5% (vectors in the builtins `erl_eval` calls), reservations 6%,
+  then the bindings orddict (`collections::find`, `compare`, `merge_bindings`), atom lookups and
+  `persistent_term:get/2` of the module image at every non-local call.
+- **Open:** not like for like: every operator and call of interpreted code goes through
+  `clause_interp:nonlocal/4` (line tracking in the process dictionary, the shadow stack, tail
+  calls, a `persistent_term` lookup to tell interpreted modules from compiled ones), which OTP's
+  bare `erl_eval` with a local handler does not do. A real gain needs the evaluator restructured
+  (operators of `erlang` applied without the handler, bindings and module images kept in the
+  evaluator's state), not another local fix.
 
 ## Invariants of finished tier OPT0 steps
 
@@ -713,11 +725,13 @@ Then the steps with no 69A kernel:
 Tier OPT4 (timed on the idle PC 2026-11-23; OPT4.2 to OPT4.5 and OPT4.8 to OPT4.10 are done, see
 `20-finished.md`), by remaining ratio:
 
-- OPT4.6 (unicode normal forms 2.7-3.0x, category 2.2x, properties 1.7x)
+- OPT4.6 (unicode normal forms 2.7-3.0x, category 1.7x; properties are ahead at 0.93x)
 - OPT4.7 (interpreted calls 7.7x of OTP's `erl_eval`)
 - OPT4.1 (ETS: `ordered_set` insert 1.5x in order and 2.0x shuffled, `tab2list` 1.5x, `interleaved()` 1.4x,
   `set` insert 1.3x)
-- the four-atom-key process dictionary (3.1x, the control of OPT4.5; no step yet)
+- the four-atom-key process dictionary: 158 to 87.6 ms (OTP 51.0, from 3.1x to 1.72x) by making
+  `put/2`, `get/1` and `erase/1` direct builtins (2026-11-23; `maps:get/3` too: `map_put_get_30`
+  9.5 to 7.1 ms). What is left is `CLAUSE_builtin_call_v1` itself against OTP's inline BIF call.
 - OPT4.2 remainder (`maps:update_with` with 8 keys 2.07x), OPT4.3 remainder
 
 **Gate for every item:**
