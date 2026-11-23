@@ -59,12 +59,8 @@ gotchas and user directions not recorded elsewhere.
   wait for events, not sleeps; must-timeout calls hold the callee until the caller timed out; a refused loopback
   connect is 2 s on Windows (OTP too): start it early or in parallel. OpenSSL source builds are kept across runs
   (tests/compiler/linking/kept_openssl.py, stamp = hash of compiler/src/linking/openssl.cpp/.hpp).
-- Product slowness the VAL16 review measured against OTP (Debug runtime; not fixed, tests only cut where the size
-  was arbitrary): process dictionary is a linear search (2000 tuple-key puts 4.9 s); maps:update_with on 30 atom
-  keys 78k calls 1.5 s vs 12 ms; raise+catch 250k 1.1 s; full collection ~55 ms at 1.6M live words; clause_interp
-  ~70 us per call; mnesia:add_table_copy with active checkpoints 7.8 s vs 30 ms on a Clause node; a type bound of
-  300k digits takes 7 s (decimal conversion before the 10000-digit budget check, semantic/types/constants.cpp);
-  runtime_options words are in the whole-batch compile key, so each value recompiles the library.
+- Product slowness of the VAL16 review: plan 20 tier OPT4 (20-opt.md, 20-finished.md). Left from that list: full
+  collection ~55 ms at 1.6M live words (Debug figure; 69A gc.explicit_collect is ahead of OTP in Release).
 - Tidy/Lizard run on the Windows dev host only; other platforms build+test.
 - All ABI symbol/namespace versions collapse to v1 in plan step RT4 (never released).
 - RT5: rename runtime/src/builtins files to builtin_<name>.
@@ -1112,3 +1108,22 @@ gotchas and user directions not recorded elsewhere.
   (the oracle loads modules in memory; call `compile` through a computed module name so Clause does not link it).
   `ERL_CRASH_DUMP_SECONDS=0` keeps OTP's failing boot from writing a dump. The detached Windows copy is marked by
   the variable CLAUSE_DETACHED_NODE, removed at once. Lizard counts program_options' early returns: keep it short.
+- Plan 20 tier OPT4 (2026-11-23): Debug ratios of a slow path mislead by 10-80x; take the Release number first
+  (bench_paths.erl). A whole-second figure is a wait, not work: print the milliseconds between a test program's
+  steps (scratch/opt4/mnesia/run.py) before profiling. Found that way: mnesia tm_prepare polled 500 x 10 ms for the
+  commit of the transaction that was calling it (timer:sleep(10) is 15.6 ms on Windows). Profiles keep their
+  function shares on a loaded PC, timings do not: when the user says the PC is busy, profile and fix, and leave
+  the timing as an open line in the plan. `Term::kind` was 17-33% of every Term-API builtin (now a header table);
+  the usual costs after it are per-call heap allocations of small std::vectors (ntdll RtlpLowFragHeapAlloc: use
+  boost small_vector), atoms interned by spelling per call (use "x"_atom tables; CachedAtom::spelling() is not
+  constexpr, so check such a table against its text twin with a Debug assert), structural_order on immediates, and
+  C++ exceptions used for an ordinary 'no' answer (RtlpUnwindPrologue/RtlLookupFunctionEntry in ntdll).
+  process_info(Pid, current_function | current_stacktrace) is notsup for another process. A new runtime service
+  for generated code needs: abi/include calls.hpp, runtime_symbols.hpp alias, the four spellings in
+  tests/compiler/codegen/mangling.cpp (get them from `clang++ --target=<triple> -S -emit-llvm` over a two-line
+  declaration) and docs/abi.md. PowerShell `>` writes UTF-16: redirect inside `cmd /c '... > log 2>&1'`. A cmd
+  script's exit status is lost through that wrapper: grep the log for the result. Bash heredocs broke on every
+  script with apostrophes again: Write the .py into F:/CLAUSE/scratch and run it.
+- Golden work directories under build/debug/tests/compiler/executables/<case>/{Debug,Debug-cache} pile up (38 GB
+  after a full gate); the ones not touched since the last clau relink are dead weight and safe to delete when no
+  gate runs (user asked 2026-11-23). `git worktree prune` clears registrations of wiped build/bench-base trees.

@@ -320,6 +320,13 @@ Added 2026-11-23 (user direction) from the VAL16 review of the long tests
 - Suspects are marked as such: none was profiled. Profile before building.
 - Steps are ordered by measured ratio, largest first; the two compile-time steps come last.
 
+**Tools of the tier** (host-local, `.state/scripts/`): `bench_configure.cmd` (the Release tree
+`build/bench`), `prof_build.cmd` (`build/prof`, the runtime with `/Z7` symbols), `profile.py EXE
+[args]` (VS collector, then the hottest functions; ntdll resolves through the symbol cache
+`F:/CLAUSE/scratch/symcache`), `step_gate.cmd quality|fast`, `ctest_label.cmd <label>`. Profiled
+programs are linked with `build/bench`'s `clau -O2 -g --runtime-library build/prof/lib/Release/
+clause_runtime.lib`; the ones used are in `F:/CLAUSE/scratch/opt4/prof` and `.../interp`.
+
 **Release baseline** (2026-11-23, `benchmarks/bench_paths.erl`, `make-benchmark.bat --only
 bench_paths --no-lto`, pinned 0-15, median of 3, HEAD `8fb2774a`); the Debug ratios above overstate
 most gaps:
@@ -707,11 +714,15 @@ Then the steps with no 69A kernel:
 - OPT1.7 and OPT1.9 remainders
 - OPT2.x
 
-Tier OPT4 (measured on the Debug runtime only; each step starts with a Release measurement):
+Tier OPT4 (state 2026-11-23; OPT4.3, OPT4.5, OPT4.9 and OPT4.10 are done, see `20-finished.md`):
 
-- OPT4.1 (ETS portions, 190x or more), OPT4.2 (map updates, 120-290x), OPT4.3 remainder
-- OPT4.4 (raise and catch, 85x or more)
-- OPT4.6 (unicode, 25x or more), OPT4.7 (interpreted calls), OPT4.8 (list probe, not isolated)
+- **First, on an idle PC:** `make-benchmark.bat --only bench_paths --no-lto --repeat 5` against the
+  Release baseline table of the tier, then close or continue each of OPT4.1, OPT4.2, OPT4.4, OPT4.6
+  and OPT4.8 with its numbers (their changes are committed, gates green, timing not taken because
+  the PC was busy), and OPT4.7 with `deep(300000)` against OTP's `erl_eval`.
+- Then by what is left: OPT4.4 (raise: `CallFailure` copies), OPT4.6 (the `Term` walk per cluster),
+  OPT4.7 (flat `erl_eval` cost), OPT4.1 (`set` insert, `interleaved()`), OPT4.3 remainder.
+- A full gate closes the tier (the steps ran the fast gate; OPT4.3 the `mnesia` label).
 
 **Gate for every item:**
 

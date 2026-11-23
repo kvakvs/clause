@@ -66,7 +66,9 @@ stage outputs, `--shell`, `--generate-asn1`), see `README.md` and `docs/compile.
   Before the pipeline, term-word loads get the `term` TBAA tag (state/frame/binary tags come from
   lowering); atom/literal/fun cache reads are invariant loads, so their claim checks merge (OPT1.10).
   Emits a startup module handing a `StartupDescriptor` (module list + needed runtime extensions)
-  to the runtime.
+  to the runtime. Its `StartupRequest` with the module names is the module's whole recipe: the
+  compile cache keeps it and a replayed batch whose runtime option words differ rebuilds only that
+  module (`codegen::startup_output`, OPT4.10).
 - **Linking**: drives Clang to link objects with the runtime archive, extension archives and their
   system libraries (OpenSSL found or built and cached).
 - **ASN.1**: compiles ASN.1 specs into Erlang modules + `.hrl` that join the batch; the library's
@@ -81,6 +83,10 @@ builtin and service calls), `RuntimeOptions` + `RuntimeExtension` for extension 
 
 - **Execution**: per-process stack of frames, reduction-counted slices, first-error channel for
   Erlang errors vs infrastructure failures; startup parses runtime options and runs the entry.
+  A raise records raw frames; the stack term is built when taken. A `try` without a stack variable
+  takes the exception with `CLAUSE_caught_v1` (no term, frames kept in the context) and re-raises
+  with `CLAUSE_rethrow_v1` (OPT4.4). The process dictionary keeps a hash index from 16 entries
+  (OPT4.5).
 - **Code server**: registered modules, exports, builtins, literal heaps, atom caches, interpreted
   modules (from `clause_interp`).
 - **Terms**: one-word tagged terms (ERTS-like), all Erlang kinds, term order and printing. Pids, ports and
