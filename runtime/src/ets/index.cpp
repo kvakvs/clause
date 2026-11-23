@@ -26,7 +26,9 @@ bool exactly_equal(Word left, Word right) noexcept {
 } // namespace
 
 Word key_of(Word object, std::size_t keypos) noexcept {
-    return TermAccess::make(object).tuple_element_unchecked(keypos - 1).word();
+    // Read from the tuple's cell, whose header precedes its elements: a table checked the object's size when it was
+    // stored, and an ordered_set reads keys at every comparison (ETS key reads).
+    return TermAccess::trusted(object)[keypos];
 }
 
 bool same_key(Word left, Word right) noexcept { return exactly_equal(left, right); }

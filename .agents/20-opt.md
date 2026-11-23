@@ -353,6 +353,19 @@ most gaps:
   calls edit the table); time the three bulk operations against OTP.
 - **Keep:** traversal order and continuation results as the `ets_portions` and `ets_concurrency`
   goldens fix them; fixation semantics.
+- **Release baseline** (100000 objects): `ordered_set` insert 268 ms against OTP's 58.8 (4.6x),
+  `tab2list` 126 against 30.3 (4.2x), `set` insert 165 against 106 (1.55x), `interleaved()` 739
+  against 408 (1.8x; OTP is slow here too, the Debug 190x was the unoptimized runtime).
+- **Profiles** (2026-11-23, `build/prof`): `ordered_set` insert 52% in `key_of` through the checked
+  `Term` API (`Term::kind`, `TermAccess::object`, `is_tuple`) at every tree comparison; `tab2list`
+  the graph copier per object (`trusted_cell` 22%, reservations); `set` insert the detached copy
+  of each object (heap allocation and release about 30%) and bucket growth.
+- **Done, timing pending** (2026-11-23, the PC was busy): `key_of` reads the key from the tuple
+  cell; `copy_out` returns immediates as they are and rebuilds tuples of immediates from their
+  words (every ETS read, not only `tab2list`). Profiles after: ordered insert is the `std::set`
+  itself (`TreeIndex::insert` 21%, `key_of` 9%), `tab2list` reads the stored objects (`copy_out`
+  24%). Gates green. **Open:** time the `paths.ets_*` kernels on an idle PC; `set` insert (one
+  allocation per object, as OTP) and `interleaved()` were not changed.
 
 ### OPT4.2 Small-map updates through variable atom keys
 

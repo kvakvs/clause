@@ -1,8 +1,12 @@
 #include "../../memory/heap_object.hpp"
 #include "../../scheduler/executor.hpp"
 #include "../../terms/identities.hpp"
+#include "../../terms/term_layout.hpp"
 #include "../erlang/hashing.hpp"
 #include "ets.hpp"
+#include <algorithm>
+#include <optional>
+#include <span>
 #include <terms.hpp>
 
 // Helpers of the ets builtins (plan 21 step LIB10A): table arguments, access rights, keys and copies.
@@ -88,7 +92,37 @@ std::vector<Stored> stored_objects(ProcessContext &context, const Table &table, 
     return result;
 }
 
+namespace {
+// Whether a word holds its whole term, so it means the same in every heap.
+bool immediate(Word word) noexcept {
+    const auto primary = word & static_cast<Word>(abi::v1::primary_mask);
+    return primary != abi::v1::list_tag && primary != abi::v1::boxed_tag;
+}
+
+// The elements of a stored tuple made of immediates only, which a copy can take as they are; none for any other
+// term (flat object copies).
+std::optional<std::span<const Word>> flat_tuple(Word stored) noexcept {
+    if ((stored & static_cast<Word>(abi::v1::primary_mask)) != abi::v1::boxed_tag) {
+        return std::nullopt;
+    }
+    const auto *cell = detail::TermAccess::trusted(stored);
+    if (detail::layout::BoxHeader::kind(cell[0]) != BoxedKind::tuple) {
+        return std::nullopt;
+    }
+    const std::span elements(cell + 1, detail::layout::BoxHeader::count(cell[0]));
+    return std::ranges::all_of(elements, immediate) ? std::optional{elements} : std::nullopt;
+}
+} // namespace
+
 Term copy_out(ProcessContext &context, Word stored) {
+    if (immediate(stored)) {
+        return detail::TermAccess::make(stored);
+    }
+    // Most objects are tuples of numbers and atoms: built from their words, without the graph copy's bookkeeping
+    // (flat object copies).
+    if (const auto elements = flat_tuple(stored)) {
+        return need(TermFactory(context).tuple_of_words(*elements));
+    }
     return need(detail::TermAccess::make(stored).copy_to(context.heap()));
 }
 
