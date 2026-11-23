@@ -252,4 +252,7 @@ the previous step unless noted; the luerl euler run went from 21 s (O2, before p
   `904e9cd1`
 - **OPT4.5** process dictionary hash index from 16 entries (open addressing over entry positions, term
   hash, word-level key equality); 2000 tuple-key `put`/`get`/`erase` 3166 to 1.5 ms (OTP 1.4), four
-  atom keys unchanged (155 to 161 ms, within noise)
+  atom keys unchanged (155 to 161 ms, within noise) — `97ff8d4b`
+- **OPT4.9** type integers over the 10000-digit budget are told from their bit length before the
+  decimal text (`semantic/types/constants.cpp`); a 300000-digit bound compiles in 0.10 s instead of
+  7.5 s, same warning

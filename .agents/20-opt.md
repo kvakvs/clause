@@ -430,19 +430,6 @@ most gaps:
 - **Step:** isolate it (three kernels) and time them against OTP; then either fix the slow builtin
   here or close the step with the numbers.
 
-### OPT4.9 Compile time: budget of a type integer before its decimal text
-
-- **Measured:** a type bound of about 300000 digits takes 7 s to compile.
-- **Where:** `compiler/src/semantic/types/constants.cpp`, `arithmetic()`: the value is converted to
-  decimal text first and the 10000-digit budget is tested on the text.
-- **Suspect (unconfirmed):** the conversion is the cost; the evaluator before it
-  (`evaluate_operator`) has its own bound.
-- **Build:** test the bit length against the budget before converting (10000 decimal digits is
-  about 33220 bits); a value over it is widened to `term()` with the same warning.
-- **Gate:** `clau --print-stage-times` on the bound before and after, and the semantic cases
-  (`type_integer_budget`, which VAL16 lowered to `1 bsl 40000`) instead of 69A. This is compiler
-  work under plan 22's rules ([22-opt-compiler.md](22-opt-compiler.md)).
-
 ### OPT4.10 Compile time: runtime options out of the whole-batch compile key
 
 - **Found:** `compiler/src/driver/compile_cache.cpp` adds every `runtime_options` word to the key
@@ -672,7 +659,7 @@ Tier OPT4 (measured on the Debug runtime only; each step starts with a Release m
 - OPT4.1 (ETS portions, 190x or more), OPT4.2 (map updates, 120-290x), OPT4.3 (mnesia, 260x)
 - OPT4.4 (raise and catch, 85x or more)
 - OPT4.6 (unicode, 25x or more), OPT4.7 (interpreted calls), OPT4.8 (list probe, not isolated)
-- OPT4.9 and OPT4.10 (compile time), independent of the rest
+- OPT4.10 (compile time), independent of the rest
 
 **Gate for every item:**
 

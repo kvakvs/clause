@@ -33,6 +33,17 @@ BigInt decimal_value(std::string_view text) {
     return negative ? -value : value;
 }
 
+// The decimal digits a type integer may have, and bits no integer of that many digits reaches (10000 * log2(10) is
+// 33219.3). Added for the budget test before the decimal text.
+constexpr std::size_t DIGIT_BUDGET = 10000;
+constexpr std::size_t BIT_BUDGET = 33220;
+
+// Whether an integer is surely over the digit budget, told from its bit length without converting it: the decimal
+// text of a huge value costs seconds. A value this lets through is checked by its digits.
+bool over_bit_budget(const BigInt &value) {
+    return value != 0 && boost::multiprecision::msb(boost::multiprecision::abs(value)) >= BIT_BUDGET;
+}
+
 // Exact integer arithmetic shares the already bounded compiler evaluator, never runtime math.
 Id arithmetic(const Resolver &r, const Node &node, const std::vector<Value> &values, const ast::NodeSource &source) {
     const auto spelling = node.kind == Kind::unary
@@ -40,8 +51,11 @@ Id arithmetic(const Resolver &r, const Node &node, const std::vector<Value> &val
                               : operator_spelling(static_cast<ast::BinaryOperator>(operation(node)));
     try {
         const auto value = evaluate_operator(spelling, values);
+        if (over_bit_budget(integral(value))) {
+            throw EvaluationLimit();
+        }
         const auto decimal = decimal_integer(integral(value));
-        if (decimal.size() > 10000) {
+        if (decimal.size() > DIGIT_BUDGET) {
             throw EvaluationLimit();
         }
         return r.registry.graph.intern({Kind::integer, decimal});
