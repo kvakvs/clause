@@ -31,6 +31,13 @@ executables which retain most of Erlang features (isolated memory, process execu
 switching, message passing, garbage collection etc). The support for dynamic code loading and code
 upgrades can be implemented as separate dynamic SO/DLL modules, or dropped.
 
+# Constitution
+
+The project principles (clean-room rewrite without OTP licensed code, compatibility with documented
+Erlang/OTP, performance, black-box testing, readable low-complexity code, naming style) are in
+[.specify/memory/constitution.md](.specify/memory/constitution.md). Follow it on every task; this
+file holds only operational guidance and must not contradict it.
+
 # Questions to Answer
 
 (Replace text here in place as the answers are derived)
@@ -84,34 +91,22 @@ recorded. Read only the section you need.
 
 ## When Coding
 
-- Keep APIs project-internal C++23. C-compatible headers, linkage wrappers and external
-  interoperability are deferred until there is a concrete need.
 - Never hardcode mangled C++ symbols (`?name@@...`, `_Z...`). Declare each runtime service called
   from generated code once in `compiler/src/codegen/runtime_symbols.hpp` as a
   `mangling::Function<...>` alias mirroring its `abi/include` declaration, and emit it via
   `services::symbol<services::X>(triple)`. Extend `compiler/include/clause/compiler/mangling.hpp`
   when a new signature shape is needed, and add the expected spellings, checked against Clang for
   every target ABI and width, to `tests/compiler/codegen/mangling.cpp`.
-- IMPORTANT: Document class fields creation intent, what will they be doing. Document function
-  creation intent. Keep comments down to 1-2 lines.
-  - (do not do the following for trivial one-line changes): When implementing new features which
-    require creating new code, tag that new code with a very short comment that it was created and
-    used for this specific feature initially, prefer feature names over feature codes
-- The code will be read by humans, keep it readable.
-- The cyclomatic complexity of new functions and new files must remain low (avoid complex code). Use
-  both Lizard and clang-tidy.
+- Feature tags in new code prefer feature names over feature codes.
 - Before a clean commit, run `cmake --build build/debug --target check-quality` in a freshly
-  configured build with both compiler and runtime enabled. Both Lizard and clang-tidy must pass; do
-  not bypass findings with threshold increases or suppressions merely to pass the gate.
+  configured build with both compiler and runtime enabled.
   - Minimize count of files impacted by full rechecking to only modified files and direct includes.
   - Run full clang-tidy/Lizard less frequently, once every 20 commits or once per implemented plan
     phase whichever comes first.
 - Before commit
-  - Keep all code clang-formatted (Use either makefile target 'format' or invoke clang-format)
-  - All .ERL and terms files must be formatted. Install local copy of
-    [erlfmt](https://github.com/WhatsApp/erlfmt) under 'thirdparty/tools/', if missing it should be
-    installed. Always run erlfmt on new and modified .ERL and terms files which did not have a
-    syntax error in them planted intentionally.
+  - Format C++ with the makefile target 'format' or clang-format.
+  - Format .ERL and terms files with a local copy of [erlfmt](https://github.com/WhatsApp/erlfmt)
+    under 'thirdparty/tools/'; install it there if missing.
 - IMPORTANT: Do not add "co-authored by" in commit messages.
 
 ## Windows Toolchain
@@ -125,24 +120,6 @@ commands from a `.cmd` script that first calls
 to `PATH`; launch it with `cmd /c <full path>.cmd`. The `'vswhere.exe' is not recognized` line
 printed by `vcvars64.bat` is harmless.
 
-## Code Style Guide
-
-- Internal fields of classes and structs: use trailing underscore.
-  - Rename existing fields when they did not have an underscore while you're working on them.
-- Constants and inline constexpr constants prefer ALL_CAPS_SNAKE_CASE
-- Function names and local variables: lower_snake_case
-- Class names and struct names: public use CapitalCase, and private can go any (suggested
-  lower_snake_case)
-
-## Differences from Erlang/OTP
-
-- **IMPORTANT** Minimize differences where possible try and match OTP behavior.
-- Keep `docs/differences.md` up to date: whenever work finds or introduces an observable behavior
-  that differs from Erlang/OTP (ordering, error terms, stack traces, limits, diagnostics, printing,
-  edge-case semantics), add a row with OTP's behavior, Clause's behavior and the owning contract
-  document. Remove or update the row when the difference is fixed. Features that are simply not
-  implemented yet belong to the plan and `docs/features.md`.
-
 ## Testing Strategy
 
 - **WHEN WORKING ON LIBRARIES** Prioritize library own tests and if known, dependant libraries first
@@ -150,24 +127,7 @@ printed by `vcvars64.bat` is harmless.
   the clau compiler or the runtime.
   - Vice versa: When working on compiler and runtime, postpone library tests till full test/
     quality gate is run.
-
-- When testing against golden master, make sure the project owns the fixtures used in testing as
-  gold master and that they're generated once from Erlang/OTP, but Erlang/OTP should not be required
-  for building and testing Clause.
-- Minimize unit testing and maximize meaningful black-box and end-to-end coverage. Prefer real
-  Erlang source files and project fixtures exercised through the compiler CLI, checking exit status,
-  diagnostics, generated artifacts, and executable behavior as those features become available.
-- Exercise real compiler stages and runtime integrations together; compare observable behavior with
-  Erlang/OTP where appropriate. Avoid mocks and assertions tied to private implementation details
-  when a real workflow can cover the behavior.
-- Add focused unit tests only for important edge cases or invariants that cannot be covered reliably
-  or practically through black-box or end-to-end tests. Avoid duplicating coverage across layers;
-  preserve existing useful tests unless equivalent behavioral coverage replaces them. A condition
-  that neither valid Erlang source nor a linked consumer (generated code, a host embedding the
-  runtime, a CMake consumer) can reach is an `assert` in the product code, not a test.
-- IMPORTANT: OTP source and copied files from OTP source remain transient and never join the Clause
-  git, if necessary, save observations/oracle data/gold master data in Clause git, but not the
-  license-protected files.
+- Preserve existing useful tests unless equivalent behavioral coverage replaces them.
 - Test tiers (times at `ctest -j 12`, see `docs/validation.md#gate-baselines`): the fast gate
   (`ctest --preset debug-fast`, about 2 minutes) per step; one area's golden cases
   (`ctest -L mnesia`, labels in `tests/compiler/executables/areas.cmake`) for library work; the full
@@ -195,14 +155,6 @@ printed by `vcvars64.bat` is harmless.
   provides `Clause::generated_program` and `Clause::abi`. Never `add_subdirectory` the repository
   into a new test to rebuild the runtime; only `runtime_link` does that, to prove the standalone
   LLVM-free runtime build, and the `examples/compile` example shows it to users.
-- A successful test program should not silently exit, it should actively confirm success by printing
-  "<program name>: ok". So that there is no confusion on whether a test succeeded or silently
-  crashed/exited. Update existing tests to this behavior.
-  - a program that is supposed to fail (non-zero exit, expected stderr) should do anything else
-    other than printing "<program name>: ok", it can silently exit, it can crash, it can print an
-    error - everything should not be considered a success. Of course for those test steps which
-    already adopted such behavior change
-- Testing the code which does nothing/returns error/returns not supported/stubs and placeholders:
-  - Do not test code which does nothing. Save CPU cycles for other valuable stuff.
+- Update existing test programs that still exit silently to print `<program name>: ok`.
 - When long (full) test suite is running. Report progress at least every estimated and approximate
   25% (estimate the percentage from previous runs)
